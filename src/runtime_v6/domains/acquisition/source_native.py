@@ -10,7 +10,7 @@ from typing import Any
 from .http_client import utc_now
 from .rotowire_normalizer import parse_rotowire_lineups
 from .fotmob_tactics import normalize_match_details
-from .match_facts import completed_observation_eligible, chronology, fixture_status, participation, player_match_coverage, request_provenance
+from .match_facts import completed_observation_eligible, chronology, fixture_status, participation, player_match_coverage, player_recent_fixture_index, request_provenance
 
 NORMALIZATION_VERSION = "V6_SOURCE_NATIVE_1"
 _JOINABLE = {"EXACT", "VERIFIED_MANUAL"}
@@ -383,6 +383,11 @@ def _official_fpl(
     }
     all_rows = legacy_rows + current_rows + unresolved_rows
     dataset["player_match_coverage"] = player_match_coverage(all_rows, set(players))
+    dataset["player_recent_fixture_index"] = player_recent_fixture_index(
+        dataset["record_groups"], {pid: _int(player.get("team")) for pid, player in players.items()}
+    )
+    dataset["match_fact_contract"]["player_recent_index_semantics"] = "ELIGIBLE_COMPLETED_OBSERVATIONS_NOT_TEAM_FIXTURE_SCHEDULE"
+    dataset["match_fact_contract"]["team_recent_index_artifact"] = "data/v6/normalized/canonical_fixtures.json"
     dataset["match_field_coverage"] = {
         name: {
             "available": sum(row.get(name) is not None for row in all_rows),

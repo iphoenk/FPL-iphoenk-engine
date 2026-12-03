@@ -26,3 +26,7 @@ Commits: 7de6ab805026742fa690d9274d2e40342e42302f (bounded current acquisition);
 ## P0 release and follow-up
 
 PR #1214 merged to main ad470a214e6639c026031cda343490beb8c702c7 after exact-head verify success, 911 V6 regression tests and 23 chaos tests passed; governance run 47025272939. Runtime publication not verified. Follow-up branch feat/baratayuda-v6-source-coverage-20261203 extends the existing ESPN historical request budget to recent club competitions and normalized native observations, and repairs observed Vaastav decoded body truncation with bounded 4 MB per-request cap. No live recovery, international coverage or canonical ESPN identity asserted. Next: run follow-up CI and validate real runtime artifacts.
+
+## Consumer follow-up
+
+PR #1215 merged to main 6de9e27245747d18638cde40d22858378d3bed9c; exact-head CI 916 V6 tests plus 23 chaos tests passed. Provider/runtime acceptance pending. Independent SHA256 checks on four baseline catalog files passed. Branch feat/baratayuda-v6-consumer-facts-20261203 adds read-only completed factual view, last-three appearance and zero-minute indexes, and fail-closed reconciliation tests. No V12 decision changes. Next: CI, governed release, actual runtime validation.

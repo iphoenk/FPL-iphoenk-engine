@@ -85,6 +85,7 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     data = payload.setdefault("data", {})
     old = (previous or {}).get("data") or {}
     attempts, fetched = [], 0
+    last_attempt_days = dict(((previous or {}).get("recent_competition_coverage") or {}).get("last_attempt_days") or {})
 
     def fetch(request):
         nonlocal fetched
@@ -104,20 +105,21 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         prior = old.get(key)
         if isinstance(prior, dict) and isinstance(prior.get("json"), dict):
             data[key] = {**prior, "data_origin": "RECENT_ESPN_CACHE"}
-    due = [slug for slug in slugs if (data.get("recent_scoreboard_" + slug) or {}).get("last_attempt_day") != end]
-    due.sort(key=lambda slug: ((data.get("recent_scoreboard_" + slug) or {}).get("last_attempt_day") or "", slugs.index(slug)))
+    due = [slug for slug in slugs if last_attempt_days.get(slug) != end]
+    due.sort(key=lambda slug: (last_attempt_days.get(slug) or "", slugs.index(slug)))
     if due and cap:
         slug = due[0]
         key = "recent_scoreboard_" + slug
         row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={date_range}&limit=200",
                      "expect": "json", "max_body_bytes": 3000000,
                      "validation": {"required_json_paths": ["leagues", "events"]}})
-        valid = row and len(row["json"].get("leagues") or []) == 1 and row["json"]["leagues"][0].get("slug") == slug
+        last_attempt_days[slug] = end
+        valid = row and len(row["json"].get("leagues") or []) == 1 and isinstance(row["json"]["leagues"][0], dict) and row["json"]["leagues"][0].get("slug") == slug
         if valid:
             data[key] = {**row, "data_origin": "RECENT_ESPN_CYCLE", "window_start": start, "window_end": end, "last_attempt_day": end}
             fetched += 1
-        else:
-            data[key] = {**(data.get(key) or {}), "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
+        elif key in data:
+            data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
                          "latest_attempt_status": attempts[-1]["status"] if not row else "SCOPE_MISMATCH"}
     # Source-native EPL membership only, never equivalent to a canonical FPL link.
     epl_teams = set()
@@ -163,4 +165,4 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
             "native_epl_team_ids_observed": len(epl_teams), "canonical_team_identity": "NOT_ESTABLISHED",
             "international_coverage": "UNSUPPORTED", "all_season_coverage": "NOT_ESTABLISHED",
             "requests_this_cycle": len(attempts), "fetched_this_cycle": fetched, "attempts": attempts,
-            "shared_existing_history_budget": True}
+            "last_attempt_days": last_attempt_days, "shared_existing_history_budget": True}

@@ -28,3 +28,27 @@ def test_shared_slots_zero_prevents_requests():
     result = collect_recent_competitions(source, Client(), {"data": {}}, None, slots=0)
     assert result["requests_this_cycle"] == 0
     assert result["status"] == "PARTIAL"
+
+def test_failed_scope_not_fabricated_or_retried_same_day():
+    from datetime import datetime, timezone
+    class Client:
+        def __init__(self): self.calls = 0
+        def fetch(self, source, request):
+            self.calls += 1
+            return {"status": "UNAVAILABLE", "http_status": 403}
+    source = {"historical_tactics": {"recent_competitions": {"enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3}}}
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    client = Client()
+    first = {"data": {}}
+    first["recent_competition_coverage"] = collect_recent_competitions(source, client, first, None, slots=3, now=now)
+    assert not first["data"] and client.calls == 1
+    second = {"data": {}}
+    collect_recent_competitions(source, client, second, first, slots=3, now=now)
+    assert client.calls == 1
+
+def test_scoreboard_only_not_a_player_appearance():
+    raw = {"leagues": [{"slug": "eng.1"}], "events": [{"id": "10", "competitions": [contest()]}]}
+    groups = normalize_espn_facts({"data": {"scoreboard": {"json": raw}}})
+    assert groups["fixtures"][0]["match_status"] == "FINAL"
+    assert groups["fixtures"][0]["missing_data_reason"] == "MATCH_SUMMARY_NOT_OBSERVED"
+    assert not groups["player_matches"]

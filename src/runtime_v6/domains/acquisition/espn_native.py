@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from typing import Any
-from .espn_recent import native_id, summary_matches
+from .espn_recent import native_id, summary_matches, scoreboard_events
 
 
 def number(value: Any):
@@ -94,4 +94,37 @@ def normalize_espn_facts(payload):
                                 "shots_on_target": stats.get("shotsOnTarget"), "saves": stats.get("saves"),
                                 "xg": None, "xa": None, "fpl_points": None,
                                 "missing_data_reason": "SOURCE_FIELDS_UNSUPPORTED_OR_NOT_OBSERVED"})
+    # Scoreboard-only fixtures preserve actual scores and status without pretending
+    # that match summaries, minutes or lineups were acquired.
+    observations = {}
+    for key, obs in sorted((payload.get("data") or {}).items()):
+        if not isinstance(obs, dict):
+            continue
+        if key == "scoreboard" or key.startswith("history_scoreboard_"):
+            slug = "eng.1"
+        elif key.startswith("recent_scoreboard_"):
+            slug = key.removeprefix("recent_scoreboard_")
+        else:
+            continue
+        for event in scoreboard_events(obs.get("json"), slug):
+            pair = (slug, event["event_id"])
+            if pair in seen:
+                continue
+            candidate = (str(obs.get("checked_at") or ""), key, obs, event)
+            if pair not in observations or candidate[:2] > observations[pair][:2]:
+                observations[pair] = candidate
+    for (slug, eid), (_, key, obs, event) in observations.items():
+        status = "FINAL" if event["completed"] else "LIVE" if event["state"] == "in" else "SCHEDULED" if event["state"] == "pre" else "UNKNOWN"
+        fixtures.append({"source_id": "espn", "source_request_id": key, "source_snapshot_sha256": obs.get("sha256"),
+                         "source_checked_at": obs.get("checked_at"), "effective_at": obs.get("checked_at"),
+                         "source_data_origin": obs.get("data_origin"), "competition_id": slug,
+                         "source_native_fixture_id": eid, "kickoff_time": event["date"], "match_status": status,
+                         "official_fixture_id": None, "fixture_identity_status": "UNRESOLVED",
+                         "home_team_id": event["home_team_id"], "away_team_id": event["away_team_id"],
+                         "home_score": number(event["home_score"]) if status != "SCHEDULED" else None,
+                         "away_score": number(event["away_score"]) if status != "SCHEDULED" else None,
+                         "missing_data_reason": "MATCH_SUMMARY_NOT_OBSERVED"})
+    for group in (fixtures, teams, players):
+        group.sort(key=lambda row: (row.get("kickoff_time") or "", row["competition_id"], row["source_native_fixture_id"],
+                                    row.get("source_native_team_id") or "", row.get("source_native_player_id") or ""))
     return {"fixtures": fixtures, "team_matches": teams, "player_matches": players}

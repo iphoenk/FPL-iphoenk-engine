@@ -89,3 +89,60 @@ def test_valid_completed_recent_summary_retained_outside_discovery_window():
     assert list(payload["data"]) == [key]
     assert payload["data"][key]["checked_at"] == "2026-12-02T22:00Z"
     assert payload["data"][key]["data_origin"] == "RECENT_ESPN_CACHE"
+
+
+def test_range_400_scans_earlier_days_without_claiming_full_window():
+    from datetime import datetime, timezone
+
+    class Client:
+        def __init__(self): self.urls = []
+        def fetch(self, source, request):
+            self.urls.append(request["url"])
+            if "-" in request["url"].split("dates=")[-1]:
+                return {"status": "UNAVAILABLE", "http_status": 400}
+            event = {"id": "10", "competitions": [contest()]}
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                    "checked_at": "2026-12-03T14:00:00Z",
+                    "json": {"leagues": [{"slug": "eng.1"}], "events": [event]}}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3, "lookback_days": 2}}}
+    client = Client()
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    first = {"data": {}}
+    first["recent_competition_coverage"] = collect_recent_competitions(
+        source, client, first, None, slots=2, now=now)
+    assert len(client.urls) == 2
+    assert first["recent_competition_coverage"]["scope"]["eng.1"]["requested_window_complete"] is False
+    second = {"data": {}}
+    second["recent_competition_coverage"] = collect_recent_competitions(
+        source, client, second, first, slots=1, now=now)
+    assert client.urls[-1].endswith("scoreboard?dates=20261202")
+    assert second["recent_competition_coverage"]["requests_this_cycle"] == 1
+    assert second["recent_competition_coverage"]["scope"]["eng.1"]["observed_day_count"] == 2
+    assert len(normalize_espn_facts(second)["fixtures"]) == 1  # same event in both days is deduplicated
+    third = {"data": {}}
+    third["recent_competition_coverage"] = collect_recent_competitions(
+        source, client, third, second, slots=1, now=now)
+    assert client.urls[-1].endswith("scoreboard?dates=20261201")
+    assert third["recent_competition_coverage"]["scope"]["eng.1"]["requested_window_complete"] is True
+    assert third["recent_competition_coverage"]["requests_this_cycle"] == 1
+
+
+def test_cached_same_day_scoreboard_does_not_claim_freshness():
+    from datetime import datetime, timezone
+
+    class Client:
+        def fetch(self, *args, **kwargs): raise AssertionError("budget exhausted")
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "lookback_days": 1, "max_requests_per_cycle": 3}}}
+    prior = {"status": "AVAILABLE", "sha256": "a"*64, "checked_at": "2026-12-03T00:00:00Z",
+             "json": {"leagues": [{"slug": "eng.1"}], "events": []},
+             "window_start": "2026-12-03", "window_end": "2026-12-03"}
+    previous = {"data": {"recent_scoreboard_eng.1_20261203": prior},
+                "recent_competition_coverage": {"attempted_dates": {"eng.1": ["2026-12-03"]}}}
+    result = collect_recent_competitions(source, Client(), {"data": {}}, previous, slots=0,
+                                         now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
+    assert result["scope"]["eng.1"]["freshness"] == "STALE_OR_MISSING"
+    assert result["scope"]["eng.1"]["requested_window_complete"] is False

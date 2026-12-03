@@ -85,7 +85,13 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     data = payload.setdefault("data", {})
     old = (previous or {}).get("data") or {}
     attempts, fetched = [], 0
-    last_attempt_days = dict(((previous or {}).get("recent_competition_coverage") or {}).get("last_attempt_days") or {})
+    previous_coverage = (previous or {}).get("recent_competition_coverage") or {}
+    last_attempt_days = dict(previous_coverage.get("last_attempt_days") or {})
+    attempted_dates = {slug: set(previous_coverage.get("attempted_dates", {}).get(slug) or [])
+                       for slug in slugs}
+    range_unsupported = set(previous_coverage.get("range_unsupported_400") or [])
+    range_probe_days = dict(previous_coverage.get("range_probe_days") or {})
+    access_denied_days = dict(previous_coverage.get("access_denied_days") or {})
 
     def fetch(request):
         nonlocal fetched
@@ -105,27 +111,65 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         prior = old.get(key)
         if isinstance(prior, dict) and isinstance(prior.get("json"), dict):
             data[key] = {**prior, "data_origin": "RECENT_ESPN_CACHE"}
-    due = [slug for slug in slugs if last_attempt_days.get(slug) != end]
-    due.sort(key=lambda slug: (last_attempt_days.get(slug) or "", slugs.index(slug)))
+            if prior.get("window_start") == prior.get("window_end") == end:
+                attempted_dates[slug].add(end)
+                data[f"{key}_{end.replace('-', '')}"] = {**prior, "data_origin": "RECENT_ESPN_CACHE"}
+    for key, prior in old.items():
+        if not isinstance(prior, dict) or not key.startswith("recent_scoreboard_"):
+            continue
+        slug, _, compact = key.removeprefix("recent_scoreboard_").rpartition("_")
+        if (slug in slugs and len(compact) == 8 and compact.isdecimal()
+                and start.replace("-", "") <= compact <= end.replace("-", "")
+                and prior.get("status") == "AVAILABLE"
+                and len(str(prior.get("sha256") or "")) == 64
+                and isinstance(prior.get("json"), dict)
+                and len(prior["json"].get("leagues") or []) == 1
+                and (prior["json"]["leagues"][0] or {}).get("slug") == slug):
+            data[key] = {**prior, "data_origin": "RECENT_ESPN_CACHE"}
+            attempted_dates[slug].add(f"{compact[:4]}-{compact[4:6]}-{compact[6:]}")
+    # Retry unsupported ranges with a real day, then walk backward across
+    # subsequent natural cycles. Each date has its own retained source snapshot.
+    dates = [(now.date() - timedelta(days=n)).isoformat() for n in range(days + 1)]
+    due = [(slug, day) for day in dates for slug in slugs
+           if day not in attempted_dates[slug] and access_denied_days.get(slug) != end]
     if due and cap:
-        slug = due[0]
+        slug, day = due[0]
         key = "recent_scoreboard_" + slug
-        row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={date_range}&limit=200",
-                     "expect": "json", "max_body_bytes": 3000000,
-                     "validation": {"required_json_paths": ["leagues", "events"]}})
-        observed_start = start
-        # A rejected range query can be retried using the existing supported
-        # single-day scoreboard format, never exceeding the shared request cap.
-        # Do not retry access denials or rate limits and do not claim range coverage.
-        if row is None and attempts[-1]["http_status"] == 400 and len(attempts) < cap:
-            row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={end.replace('-', '')}",
+        daily_key = f"{key}_{day.replace('-', '')}"
+        row = None
+        daily_fetched = False
+        if day == end and range_probe_days.get(slug) != end:
+            row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={date_range}&limit=200",
                          "expect": "json", "max_body_bytes": 3000000,
                          "validation": {"required_json_paths": ["leagues", "events"]}})
-            observed_start = end
+            range_probe_days[slug] = end
+            if row is None and attempts[-1]["http_status"] == 400:
+                range_unsupported.add(slug)
+            elif row is not None:
+                range_unsupported.discard(slug)
+                attempted_dates[slug].update(dates)
+            else:
+                # An access denial or rate limit is never retried as another
+                # endpoint format within the same daily acquisition window.
+                attempted_dates[slug].add(day)
+                if attempts[-1]["http_status"] in {401, 403, 429}:
+                    access_denied_days[slug] = end
+        if row is None and (not attempts or attempts[-1]["http_status"] == 400 or slug in range_unsupported) and len(attempts) < cap:
+            daily_fetched = True
+            row = fetch({"id": daily_key, "url": f"{_BASE}/{slug}/scoreboard?dates={day.replace('-', '')}",
+                         "expect": "json", "max_body_bytes": 3000000,
+                         "validation": {"required_json_paths": ["leagues", "events"]}})
+            attempted_dates[slug].add(day)
+            if row is None and attempts[-1]["http_status"] in {401, 403, 429}:
+                access_denied_days[slug] = end
         last_attempt_days[slug] = end
         valid = row and len(row["json"].get("leagues") or []) == 1 and isinstance(row["json"]["leagues"][0], dict) and row["json"]["leagues"][0].get("slug") == slug
         if valid:
-            data[key] = {**row, "data_origin": "RECENT_ESPN_CYCLE", "window_start": observed_start, "window_end": end, "last_attempt_day": end}
+            origin = "RECENT_ESPN_CYCLE"
+            if daily_fetched:
+                data[daily_key] = {**row, "data_origin": origin, "window_start": day, "window_end": day, "last_attempt_day": end}
+            else:
+                data[key] = {**row, "data_origin": origin, "window_start": start, "window_end": end, "last_attempt_day": end}
             fetched += 1
         elif key in data:
             data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
@@ -144,23 +188,37 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     # Source-native EPL membership only, never equivalent to a canonical FPL link.
     epl_teams = set()
     for key, record in data.items():
-        if key == "scoreboard" or key.startswith("history_scoreboard_") or key == "recent_scoreboard_eng.1":
+        if key == "scoreboard" or key.startswith("history_scoreboard_") or key == "recent_scoreboard_eng.1" or key.startswith("recent_scoreboard_eng.1_"):
             for event in scoreboard_events(record.get("json"), "eng.1"):
                 epl_teams.update((event["home_team_id"], event["away_team_id"]))
     candidates = {}
     scope = {}
     for slug in slugs:
-        record = data.get("recent_scoreboard_" + slug) or {}
-        observed = scoreboard_events(record.get("json"), slug)
+        records = [record for key, record in data.items() if key == "recent_scoreboard_" + slug
+                   or key.startswith("recent_scoreboard_" + slug + "_")]
+        observed = [event for record in records for event in scoreboard_events(record.get("json"), slug)]
+        observed_ids = {event["event_id"] for event in observed}
+        completed_days = {day for day in dates if day in attempted_dates[slug]
+                          and f"recent_scoreboard_{slug}_{day.replace('-', '')}" in data}
+        range_record = data.get("recent_scoreboard_" + slug) or {}
+        range_complete = range_record.get("window_start") == start and range_record.get("window_end") == end
+        current_day = data.get(f"recent_scoreboard_{slug}_{end.replace('-', '')}") or (range_record if range_complete else {})
+        checked_at = current_day.get("checked_at")
+        try:
+            age = now - datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
+            fresh = timedelta(0) <= age <= timedelta(minutes=90)
+        except (AttributeError, TypeError, ValueError):
+            fresh = False
         relevant = [row for row in observed if row["completed"] and isinstance(row["date"], str)
                     and start <= row["date"][:10] <= end
                     and (slug == "eng.1" or {row["home_team_id"], row["away_team_id"]} & epl_teams)]
-        scope[slug] = {"scoreboard_observed": bool(record.get("window_end")), "window_end": record.get("window_end"),
-                       "window_start": record.get("window_start"),
-                       "requested_window_complete": record.get("window_start") == start and record.get("window_end") == end,
-                       "scoreboard_effective_at": record.get("checked_at"),
-                       "freshness": "CURRENT_DAY" if record.get("window_end") == end and record.get("data_origin") != "LAST_GOOD_CACHE" else "STALE_OR_MISSING",
-                       "relevant_completed_events": len(relevant), "summary_count": 0}
+        scope[slug] = {"scoreboard_observed": bool(records), "window_end": end if records else None,
+                       "window_start": start if range_complete else min(completed_days) if completed_days else None,
+                       "requested_window_complete": range_complete or len(completed_days) == len(dates),
+                       "observed_day_count": len(completed_days), "requested_day_count": len(dates),
+                       "scoreboard_effective_at": max((str(record.get("checked_at") or "") for record in records), default="") or None,
+                       "freshness": "CURRENT_DAY" if fresh and (end in completed_days or range_complete) else "STALE_OR_MISSING",
+                       "relevant_completed_events": len(observed_ids & {row["event_id"] for row in relevant}), "summary_count": 0}
         for row in relevant:
             candidates[(slug, row["event_id"])] = row
     for (slug, eid), row in candidates.items():
@@ -187,4 +245,9 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
             "native_epl_team_ids_observed": len(epl_teams), "canonical_team_identity": "NOT_ESTABLISHED",
             "international_coverage": "UNSUPPORTED", "all_season_coverage": "NOT_ESTABLISHED",
             "requests_this_cycle": len(attempts), "fetched_this_cycle": fetched, "attempts": attempts,
-            "last_attempt_days": last_attempt_days, "shared_existing_history_budget": True}
+            "last_attempt_days": last_attempt_days,
+            "attempted_dates": {slug: sorted(day for day in attempted_dates[slug] if day in dates) for slug in slugs},
+            "range_unsupported_400": sorted(range_unsupported),
+            "range_probe_days": {slug: day for slug, day in range_probe_days.items() if day == end},
+            "access_denied_days": {slug: day for slug, day in access_denied_days.items() if day == end},
+            "shared_existing_history_budget": True}

@@ -160,3 +160,59 @@ def player_match_coverage(rows: list[dict[str, Any]], player_ids: set[int]) -> d
         "zero_minutes_does_not_identify_absence_reason": True,
         "completed_appearances_only": True,
     }
+
+
+def completed_player_fact_view(groups: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read-only factual view, not the legacy training input or a prediction."""
+    chosen: dict[tuple[int, int], dict[str, Any]] = {}
+    rejected: set[tuple[int, int]] = set()
+    for group in ("player_matches", "current_player_matches", "unresolved_player_matches"):
+        for row in groups.get(group) or []:
+            if not isinstance(row, dict) or row.get("completed_match_fact_eligible") is not True:
+                continue
+            pid, fid = row.get("official_element_id"), row.get("official_fixture_id")
+            if type(pid) is not int or type(fid) is not int or parse_kickoff(row.get("kickoff_time")) is None or row.get("match_status") not in COMPLETED:
+                continue
+            key = (pid, fid)
+            prior = chosen.get(key)
+            if prior is None:
+                chosen[key] = row
+            elif prior == row:
+                continue
+            elif prior.get("match_status") != row.get("match_status"):
+                if row["match_status"] == "FINAL":
+                    chosen[key] = row
+            else:
+                rejected.add(key)
+    return sorted((row for key, row in chosen.items() if key not in rejected), key=chronology)
+
+
+def player_recent_fixture_index(groups: dict[str, Any], player_current_clubs: dict[int, int | None]) -> list[dict[str, Any]]:
+    """Index factual appearances separately from zero-minute observations."""
+    by_player: dict[int, list[dict[str, Any]]] = {}
+    for row in completed_player_fact_view(groups):
+        by_player.setdefault(row["official_element_id"], []).append(row)
+    result = []
+    for pid, club in sorted(player_current_clubs.items()):
+        observations = by_player.get(pid, [])
+        appeared = [r for r in observations if type(r.get("minutes")) is int and r["minutes"] > 0]
+        zero = [r for r in observations if type(r.get("minutes")) is int and r["minutes"] == 0]
+        unknown = [r for r in observations if r.get("minutes") is None]
+        result.append({
+            "official_element_id": pid, "canonical_player_id": f"fpl:{pid}",
+            "current_bootstrap_team_id": club,
+            "current_team_semantics": "CURRENT_ROSTER_NOT_HISTORICAL_MATCH_CLUB",
+            "last_three_actual_appearance_fixture_ids": [r["official_fixture_id"] for r in appeared[-3:]],
+            "last_three_completed_observation_fixture_ids": [r["official_fixture_id"] for r in observations[-3:]],
+            "last_three_zero_minute_fixture_ids": [r["official_fixture_id"] for r in zero[-3:]],
+            "eligible_completed_observation_count": len(observations),
+            "actual_appearance_count": len(appeared),
+            "zero_minute_observation_count": len(zero),
+            "unknown_minutes_count": len(unknown),
+            "appearance_history_coverage": "THREE_OR_MORE" if len(appeared) >= 3 else
+                "INSUFFICIENT_APPEARANCES" if appeared else
+                "ZERO_MINUTES_OBSERVED" if zero else "MISSING_OR_UNKNOWN",
+            "absence_reason": None,
+            "absence_reason_semantics": "ZERO_MINUTES_ALONE_DOES_NOT_PROVE_ABSENCE_REASON",
+        })
+    return result

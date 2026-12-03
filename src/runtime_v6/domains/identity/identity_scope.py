@@ -7,6 +7,27 @@ from .entity_scope import resolve_entity_scope_applicability
 
 _IDENTITY_STATES = {"GREEN", "AMBER", "RED", "NOT_APPLICABLE"}
 
+_UNRESOLVED_NO_BRIDGE_STRATEGY = "UNRESOLVED_NO_VERIFIED_DETERMINISTIC_BRIDGE"
+_MAPPED_COUNT_FIELDS = (
+    "mapped_player_count",
+    "mapped_team_count",
+    "mapped_fixture_count",
+)
+
+
+def _has_no_recorded_mapping_evidence(base: dict[str, Any]) -> bool:
+    """True when nothing in the row shows any provider evidence was ever found.
+
+    Distinguishes a source that has never had a crosswalk/REEP investigation
+    run against it (e.g. rotowire, premierleague_stats as of this change) from
+    a source with a deterministic bridge that is merely partially mapped
+    (e.g. understat, fotmob, statmuse), which already carry their own
+    richer strategy and coverage evidence before reaching this function.
+    """
+    if base.get("deterministic_bridge"):
+        return False
+    return all(int(base.get(field) or 0) == 0 for field in _MAPPED_COUNT_FIELDS)
+
 
 def _not_applicable(row: dict[str, Any] | None = None) -> dict[str, Any]:
     base = dict(row or {})
@@ -27,9 +48,30 @@ def _mark_applicable(row: dict[str, Any] | None) -> dict[str, Any]:
     base["applicable"] = True
     base.setdefault("deterministic_bridge", False)
     base.setdefault("join_allowed", False)
-    base.setdefault("strategy", "UNRESOLVED_NO_VERIFIED_DETERMINISTIC_BRIDGE")
+    base.setdefault("strategy", _UNRESOLVED_NO_BRIDGE_STRATEGY)
     if str(base.get("identity_health") or "") not in {"GREEN", "AMBER", "RED"}:
         base["identity_health"] = "RED"
+    if base.get("strategy") == _UNRESOLVED_NO_BRIDGE_STRATEGY and _has_no_recorded_mapping_evidence(base):
+        # Honest, non-fabricated classification for a source where no
+        # deterministic identifier has ever been established (as opposed to
+        # a source with a bridge that is merely partially mapped). This never
+        # changes identity_health, join_allowed or any count: it only makes
+        # the reason explicit, per docs/V6_IDENTITY_BRIDGE_ROADMAP.md's
+        # "Acceptance contract for a new bridge" and the BARATAYUDA gap
+        # taxonomy (EXISTING_VERIFIED / EXISTING_INCOMPLETE / MISSING /
+        # PROVIDER_LIMITATION). A future crosswalk investigation that adds
+        # real evidence will set its own strategy/identity_health_reason and
+        # bypass this fallback entirely via setdefault.
+        base.setdefault("gap_classification", "PROVIDER_LIMITATION")
+        base.setdefault("absence_classification_status", "NOT_PROVEN")
+        base.setdefault(
+            "identity_health_reason",
+            "NO_DETERMINISTIC_PROVIDER_IDENTIFIER_ESTABLISHED",
+        )
+        base.setdefault(
+            "bridge_acceptance_contract_reference",
+            "docs/V6_IDENTITY_BRIDGE_ROADMAP.md#acceptance-contract-for-a-new-bridge",
+        )
     return base
 
 

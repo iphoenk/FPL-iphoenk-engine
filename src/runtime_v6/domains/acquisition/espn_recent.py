@@ -155,7 +155,9 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     # reserves the remaining slots for its summary below; otherwise a single
     # daily scoreboard per cycle needlessly starves the rolling window.
     while due and len(attempts) < cap:
+        attempts_before = len(attempts)
         slug, day = due[0]
+        refreshing_today = day == end and day in attempted_dates[slug]
         key = "recent_scoreboard_" + slug
         daily_key = f"{key}_{day.replace('-', '')}"
         row = None
@@ -165,6 +167,7 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
                          "expect": "json", "max_body_bytes": 3000000,
                          "validation": {"required_json_paths": ["leagues", "events"]}})
             range_probe_days[slug] = end
+            refreshed_this_cycle.add(slug)
             if row is None and attempts[-1]["http_status"] == 400:
                 range_unsupported.add(slug)
             elif row is not None:
@@ -178,7 +181,7 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
                 if attempts[-1]["http_status"] in {401, 403, 429}:
                     access_denied_days[slug] = end
         if row is None and access_denied_days.get(slug) != end and (not attempts or attempts[-1]["http_status"] == 400 or slug in range_unsupported
-                            or (day == end and day in attempted_dates[slug])) and len(attempts) < cap:
+                            or refreshing_today) and len(attempts) < cap:
             daily_fetched = True
             if day == end:
                 refreshed_this_cycle.add(slug)
@@ -201,6 +204,11 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
             data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
                          "latest_attempt_status": attempts[-1]["status"] if not row else "SCOPE_MISMATCH"}
         due = pending_days()
+        # A non-400 range failure can leave older days pending while the
+        # endpoint format is still unknown. Stop this cycle if no request was
+        # possible; otherwise the same pending day spins without using budget.
+        if len(attempts) == attempts_before:
+            break
         if valid and any(event["completed"] for event in scoreboard_events(row["json"], slug)):
             break
     # Preserve previously admitted, identity-checked completed summaries even

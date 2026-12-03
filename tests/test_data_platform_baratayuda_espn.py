@@ -249,3 +249,22 @@ def test_stale_same_day_scoreboard_refreshes_and_discovers_completed_match():
     assert client.urls[1].endswith("summary?event=10")
     assert result["scope"]["eng.1"]["freshness"] == "CURRENT_DAY"
     assert result["scope"]["eng.1"]["summary_count"] == 1
+
+
+def test_non_400_range_failure_stops_without_spinning_or_fabricating_coverage():
+    from datetime import datetime, timezone
+
+    class Client:
+        def __init__(self): self.calls = 0
+        def fetch(self, source, request):
+            self.calls += 1
+            return {"status": "UNAVAILABLE", "http_status": 500}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3}}}
+    client = Client()
+    result = collect_recent_competitions(source, client, {"data": {}}, None, slots=3,
+                                         now=datetime(2026, 12, 4, tzinfo=timezone.utc))
+    assert client.calls == 1
+    assert result["requests_this_cycle"] == 1
+    assert result["scope"]["eng.1"]["requested_window_complete"] is False

@@ -104,6 +104,11 @@ def normalize_espn_facts(payload):
             slug = "eng.1"
         elif key.startswith("recent_scoreboard_"):
             slug = key.removeprefix("recent_scoreboard_")
+            # Daily observations retain their own immutable source snapshots.
+            # The date suffix is transport metadata, not a competition ID.
+            maybe_slug, separator, day = slug.rpartition("_")
+            if separator and len(day) == 8 and day.isdecimal():
+                slug = maybe_slug
         else:
             continue
         for event in scoreboard_events(obs.get("json"), slug):

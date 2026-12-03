@@ -148,6 +148,58 @@ def test_cached_same_day_scoreboard_does_not_claim_freshness():
     assert result["scope"]["eng.1"]["requested_window_complete"] is False
 
 
+def test_empty_daily_scoreboards_use_remaining_existing_budget():
+    from datetime import datetime, timezone
+
+    class Client:
+        def __init__(self): self.urls = []
+        def fetch(self, source, request):
+            self.urls.append(request["url"])
+            if "-" in request["url"].split("dates=")[-1]:
+                return {"status": "UNAVAILABLE", "http_status": 400}
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                    "checked_at": "2026-12-03T14:00:00Z",
+                    "json": {"leagues": [{"slug": "eng.1"}], "events": []}}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3, "lookback_days": 2}}}
+    client = Client()
+    result = collect_recent_competitions(source, client, {"data": {}}, None, slots=3,
+                                         now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
+    assert result["requests_this_cycle"] == 3
+    assert client.urls[-1].endswith("scoreboard?dates=20261202")
+    assert result["scope"]["eng.1"]["observed_day_count"] == 2
+    assert result["scope"]["eng.1"]["requested_window_complete"] is False
+
+
+def test_completed_event_keeps_remaining_slot_for_summary():
+    from datetime import datetime, timezone
+
+    class Client:
+        def __init__(self): self.urls = []
+        def fetch(self, source, request):
+            self.urls.append(request["url"])
+            if "summary?" in request["url"]:
+                return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                        "json": {"header": {"id": "10", "league": {"slug": "eng.1"},
+                                             "competitions": [contest()]}}}
+            if "-" in request["url"].split("dates=")[-1]:
+                return {"status": "UNAVAILABLE", "http_status": 400}
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                    "json": {"leagues": [{"slug": "eng.1"}],
+                             "events": [{"id": "10", "competitions": [contest()]}]}}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3, "lookback_days": 2}}}
+    client = Client()
+    payload = {"data": {}}
+    result = collect_recent_competitions(source, client, payload, None, slots=3,
+                                         now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
+    assert result["requests_this_cycle"] == 3
+    assert client.urls[-1].endswith("summary?event=10")
+    assert result["scope"]["eng.1"]["summary_count"] == 1
+
+
 def test_response_checked_seconds_after_cycle_start_is_fresh():
     from datetime import datetime, timezone
 

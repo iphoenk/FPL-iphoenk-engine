@@ -132,7 +132,10 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     dates = [(now.date() - timedelta(days=n)).isoformat() for n in range(days + 1)]
     due = [(slug, day) for day in dates for slug in slugs
            if day not in attempted_dates[slug] and access_denied_days.get(slug) != end]
-    if due and cap:
+    # Spend unused shared slots on other missing dates. A completed event
+    # reserves the remaining slots for its summary below; otherwise a single
+    # daily scoreboard per cycle needlessly starves the rolling window.
+    while due and len(attempts) < cap:
         slug, day = due[0]
         key = "recent_scoreboard_" + slug
         daily_key = f"{key}_{day.replace('-', '')}"
@@ -174,6 +177,11 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         elif key in data:
             data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
                          "latest_attempt_status": attempts[-1]["status"] if not row else "SCOPE_MISMATCH"}
+        due = [(candidate_slug, candidate_day) for candidate_day in dates for candidate_slug in slugs
+               if candidate_day not in attempted_dates[candidate_slug]
+               and access_denied_days.get(candidate_slug) != end]
+        if valid and any(event["completed"] for event in scoreboard_events(row["json"], slug)):
+            break
     # Preserve previously admitted, identity-checked completed summaries even
     # when their event ages out of the rolling discovery window. No new requests.
     for key, prior in old.items():

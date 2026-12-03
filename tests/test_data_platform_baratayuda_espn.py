@@ -102,7 +102,7 @@ def test_range_400_scans_earlier_days_without_claiming_full_window():
                 return {"status": "UNAVAILABLE", "http_status": 400}
             event = {"id": "10", "competitions": [contest()]}
             return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
-                    "checked_at": "2026-12-03T14:00:00Z",
+                    "checked_at": "2026-12-03T00:00:00Z",
                     "json": {"leagues": [{"slug": "eng.1"}], "events": [event]}}
 
     source = {"historical_tactics": {"recent_competitions": {
@@ -214,3 +214,38 @@ def test_response_checked_seconds_after_cycle_start_is_fresh():
     result = collect_recent_competitions(source, Client(), {"data": {}}, None, slots=1,
                                          now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
     assert result["scope"]["eng.1"]["freshness"] == "CURRENT_DAY"
+
+
+def test_stale_same_day_scoreboard_refreshes_and_discovers_completed_match():
+    from datetime import datetime, timezone
+
+    class Client:
+        def __init__(self): self.urls = []
+        def fetch(self, source, request):
+            self.urls.append(request["url"])
+            if "summary?" in request["url"]:
+                return {"status": "AVAILABLE", "http_status": 200, "sha256": "b" * 64,
+                        "json": {"header": {"id": "10", "league": {"slug": "eng.1"},
+                                            "competitions": [contest()]}}}
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a" * 64,
+                    "checked_at": "2026-12-03T14:00:00Z",
+                    "json": {"leagues": [{"slug": "eng.1"}],
+                             "events": [{"id": "10", "competitions": [contest()]}]}}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3, "lookback_days": 1}}}
+    prior = {"status": "AVAILABLE", "sha256": "a" * 64,
+             "checked_at": "2026-12-03T00:00:00Z", "window_start": "2026-12-03",
+             "window_end": "2026-12-03", "json": {"leagues": [{"slug": "eng.1"}], "events": []}}
+    previous = {"data": {"recent_scoreboard_eng.1_20261203": prior},
+                "recent_competition_coverage": {"attempted_dates": {"eng.1": ["2026-12-03"]},
+                                                "range_probe_days": {"eng.1": "2026-12-03"}}}
+    client = Client()
+    payload = {"data": {}}
+    result = collect_recent_competitions(source, client, payload, previous, slots=2,
+                                         now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
+    assert result["requests_this_cycle"] == 2
+    assert client.urls[0].endswith("scoreboard?dates=20261203")
+    assert client.urls[1].endswith("summary?event=10")
+    assert result["scope"]["eng.1"]["freshness"] == "CURRENT_DAY"
+    assert result["scope"]["eng.1"]["summary_count"] == 1

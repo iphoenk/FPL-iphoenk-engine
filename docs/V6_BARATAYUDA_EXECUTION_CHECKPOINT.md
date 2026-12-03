@@ -30,3 +30,9 @@ PR #1214 merged to main ad470a214e6639c026031cda343490beb8c702c7 after exact-hea
 ## Consumer follow-up
 
 PR #1215 merged to main 6de9e27245747d18638cde40d22858378d3bed9c; exact-head CI 916 V6 tests plus 23 chaos tests passed. Provider/runtime acceptance pending. Independent SHA256 checks on four baseline catalog files passed. Branch feat/baratayuda-v6-consumer-facts-20261203 adds read-only completed factual view, last-three appearance and zero-minute indexes, and fail-closed reconciliation tests. No V12 decision changes. Next: CI, governed release, actual runtime validation.
+
+## Runtime revalidation and targeted recovery candidate
+
+Last runtime/documentation sync: 2026-12-03T15:36:00+07:00
+
+Runtime 0e949a1de32b0451f7552ea01f599a4ddb6ed0fd (run 47045981175, report-prefetch) publishes 467 checked files with PASS integrity, 677 players, 20 teams, 380 fixtures, 7,886 final legacy rows, 607 eligible provisional GW13 rows and 25 unresolved historical-club rows. All 20 teams have three completed fixtures and one next fixture; 414 players have at least three observed actual appearances. Vaastav transport recovered (three 304 responses, merged_gw 200); Understat 200 invalid/405, Opta 403, FotMob 401 remain degraded. ESPN recent scoreboard HTTP 400 and zero current competition scope observations; candidate adds bounded single-day fallback on 400 only, explicitly incomplete requested window, retention of previously verified native completed summaries, and final-over-conflicting-provisional reconciliation. No new provider or budget, schedule, identity admission, privacy or V12 scoring changes. Candidate not deployed; CI and live verification required. Natural ledger remains RED, last natural proof October 16 UTC, 1/3 consecutive passes. No report-prefetch counted as natural.

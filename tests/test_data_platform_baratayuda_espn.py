@@ -52,3 +52,40 @@ def test_scoreboard_only_not_a_player_appearance():
     assert groups["fixtures"][0]["match_status"] == "FINAL"
     assert groups["fixtures"][0]["missing_data_reason"] == "MATCH_SUMMARY_NOT_OBSERVED"
     assert not groups["player_matches"]
+
+
+def test_range_http_400_uses_bounded_single_day_without_claiming_window():
+    from datetime import datetime, timezone
+    class Client:
+        def __init__(self): self.urls = []
+        def fetch(self, source, request):
+            self.urls.append(request["url"])
+            if len(self.urls) == 1:
+                return {"status": "UNAVAILABLE", "http_status": 400}
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                    "json": {"leagues": [{"slug": "eng.1"}], "events": []}}
+    source = {"historical_tactics": {"recent_competitions": {"enabled": True, "slugs": ["eng.1"], "max_requests_per_cycle": 3}}}
+    client = Client()
+    result = collect_recent_competitions(source, client, {"data": {}}, None, slots=2, now=datetime(2026,12,3,tzinfo=timezone.utc))
+    assert result["requests_this_cycle"] == 2
+    assert client.urls[1].endswith("scoreboard?dates=20261203")
+    assert result["scope"]["eng.1"]["window_start"] == "2026-12-03"
+    assert result["scope"]["eng.1"]["requested_window_complete"] is False
+    client = Client()
+    result = collect_recent_competitions(source, client, {"data": {}}, None, slots=1, now=datetime(2026,12,3,tzinfo=timezone.utc))
+    assert result["requests_this_cycle"] == 1
+
+
+def test_valid_completed_recent_summary_retained_outside_discovery_window():
+    class Client:
+        def fetch(self, *args, **kwargs): raise AssertionError("budget exhausted")
+    raw = {"header": {"id": "10", "league": {"slug": "uefa.champions"}, "competitions": [contest()]}}
+    key = "recent_summary_uefa.champions_10"
+    previous = {"data": {key: {"status": "AVAILABLE", "sha256": "a"*64, "json": raw, "checked_at": "2026-12-02T22:00Z"},
+                         "recent_summary_uefa.champions_11": {"status": "AVAILABLE", "sha256": "b"*64, "json": raw}}}
+    payload = {"data": {}}
+    source = {"historical_tactics": {"recent_competitions": {"enabled": True, "slugs": ["uefa.champions"], "max_requests_per_cycle": 3}}}
+    collect_recent_competitions(source, Client(), payload, previous, slots=0)
+    assert list(payload["data"]) == [key]
+    assert payload["data"][key]["checked_at"] == "2026-12-02T22:00Z"
+    assert payload["data"][key]["data_origin"] == "RECENT_ESPN_CACHE"

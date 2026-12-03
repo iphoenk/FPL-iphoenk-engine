@@ -113,14 +113,34 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={date_range}&limit=200",
                      "expect": "json", "max_body_bytes": 3000000,
                      "validation": {"required_json_paths": ["leagues", "events"]}})
+        observed_start = start
+        # A rejected range query can be retried using the existing supported
+        # single-day scoreboard format, never exceeding the shared request cap.
+        # Do not retry access denials or rate limits and do not claim range coverage.
+        if row is None and attempts[-1]["http_status"] == 400 and len(attempts) < cap:
+            row = fetch({"id": key, "url": f"{_BASE}/{slug}/scoreboard?dates={end.replace('-', '')}",
+                         "expect": "json", "max_body_bytes": 3000000,
+                         "validation": {"required_json_paths": ["leagues", "events"]}})
+            observed_start = end
         last_attempt_days[slug] = end
         valid = row and len(row["json"].get("leagues") or []) == 1 and isinstance(row["json"]["leagues"][0], dict) and row["json"]["leagues"][0].get("slug") == slug
         if valid:
-            data[key] = {**row, "data_origin": "RECENT_ESPN_CYCLE", "window_start": start, "window_end": end, "last_attempt_day": end}
+            data[key] = {**row, "data_origin": "RECENT_ESPN_CYCLE", "window_start": observed_start, "window_end": end, "last_attempt_day": end}
             fetched += 1
         elif key in data:
             data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
                          "latest_attempt_status": attempts[-1]["status"] if not row else "SCOPE_MISMATCH"}
+    # Preserve previously admitted, identity-checked completed summaries even
+    # when their event ages out of the rolling discovery window. No new requests.
+    for key, prior in old.items():
+        if not key.startswith("recent_summary_") or not isinstance(prior, dict):
+            continue
+        slug, _, eid = key.removeprefix("recent_summary_").rpartition("_")
+        if (slug in slugs and native_id(eid) is not None
+                and prior.get("status") == "AVAILABLE"
+                and len(str(prior.get("sha256") or "")) == 64
+                and summary_matches(prior.get("json"), slug, eid)):
+            data[key] = {**prior, "data_origin": "RECENT_ESPN_CACHE"}
     # Source-native EPL membership only, never equivalent to a canonical FPL link.
     epl_teams = set()
     for key, record in data.items():
@@ -136,6 +156,8 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
                     and start <= row["date"][:10] <= end
                     and (slug == "eng.1" or {row["home_team_id"], row["away_team_id"]} & epl_teams)]
         scope[slug] = {"scoreboard_observed": bool(record.get("window_end")), "window_end": record.get("window_end"),
+                       "window_start": record.get("window_start"),
+                       "requested_window_complete": record.get("window_start") == start and record.get("window_end") == end,
                        "scoreboard_effective_at": record.get("checked_at"),
                        "freshness": "CURRENT_DAY" if record.get("window_end") == end and record.get("data_origin") != "LAST_GOOD_CACHE" else "STALE_OR_MISSING",
                        "relevant_completed_events": len(relevant), "summary_count": 0}

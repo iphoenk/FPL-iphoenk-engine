@@ -138,13 +138,14 @@ def build_canonical_fixtures(official_snapshot: dict[str, Any]) -> dict[str, Any
         row["id"] for row in bootstrap.get("teams") or []
         if isinstance(row, dict) and type(row.get("id")) is int
     ]
+    fixture_observation = request_provenance(official_snapshot, "fixtures")
     return {
         "schema_version": 1,
         **_canonical_descriptor(official_snapshot, primary_keys=["official_fpl_fixture_id"]),
         "fixture_count": len(rows),
         "fixtures": rows,
-        "fixture_observation": request_provenance(official_snapshot, "fixtures"),
-        "team_fixture_index": team_fixture_index(rows, team_ids),
+        "fixture_observation": fixture_observation,
+        "team_fixture_index": team_fixture_index(rows, team_ids, observed_at=fixture_observation["source_revalidated_at"] or fixture_observation["source_checked_at"]),
         "team_match_fact_contract": {
             "version": 1,
             "competition_id": "EPL",

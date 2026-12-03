@@ -3,13 +3,14 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 from typing import Any
 
 from .http_client import utc_now
 from .rotowire_normalizer import parse_rotowire_lineups
 from .fotmob_tactics import normalize_match_details
-from .match_facts import chronology, fixture_status, participation, player_match_coverage, request_provenance
+from .match_facts import completed_observation_eligible, chronology, fixture_status, participation, player_match_coverage, request_provenance
 
 NORMALIZATION_VERSION = "V6_SOURCE_NATIVE_1"
 _JOINABLE = {"EXACT", "VERIFIED_MANUAL"}
@@ -47,7 +48,8 @@ def _float(value: Any) -> float | None:
     try:
         if value is None or str(value).strip() == "":
             return None
-        return float(str(value).strip())
+        result = float(str(value).strip())
+        return result if math.isfinite(result) else None
     except (TypeError, ValueError):
         return None
 
@@ -166,6 +168,7 @@ def _official_fpl(
         row["id"]: row for row in bootstrap.get("events") or []
         if isinstance(row, dict) and type(row.get("id")) is int
     }
+    fixture_provenance = request_provenance(payload, "fixtures")
     position_map = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
     legacy_rows: list[dict[str, Any]] = []
     current_rows: list[dict[str, Any]] = []
@@ -205,7 +208,24 @@ def _official_fpl(
             if not final_observation and (str(gw) in historical or gw in historical):
                 continue
             provenance = request_provenance(payload, f"event_live_gw{gw}")
-            for element in live.get("elements") or []:
+            elements = [row for row in live.get("elements") or [] if isinstance(row, dict)]
+            conflicts = set()
+            unique = {}
+            for element in elements:
+                element_id = _int(element.get("id"))
+                if element_id in unique and unique[element_id] != element:
+                    conflicts.add(element_id)
+                unique[element_id] = element
+            for element_id in sorted(conflicts, key=lambda item: item or 0):
+                skipped["duplicate_or_conflicting_fixture"] += 1
+                ambiguous_rows.append({
+                    "official_element_id": element_id, "gw": gw,
+                    "missing_data_reason": "CONFLICTING_PLAYER_EVENT_ROWS",
+                    "source_snapshot_id": provenance["source_snapshot_id"],
+                })
+            for element in unique.values():
+                if _int(element.get("id")) in conflicts:
+                    continue
                 if not isinstance(element, dict):
                     continue
                 element_id = _int(element.get("id"))
@@ -275,9 +295,15 @@ def _official_fpl(
                     "season": payload.get("season"),
                     "competition_id": "EPL",
                     "match_status": status,
+                    "completed_match_fact_eligible": completed_observation_eligible(status, provenance, fixture_provenance),
+                    "fixture_source_snapshot_id": fixture_provenance["source_snapshot_id"],
+                    "fixture_source_checked_at": fixture_provenance["source_checked_at"],
                     "position": position_map.get(_int(player.get("element_type"))),
                     "position_semantics": "FPL_FANTASY_CLASSIFICATION_NOT_ACTUAL_POSITION",
                     "team_id": team_candidate if has_side else None,
+                    "historical_club_identity_status": "UNVERIFIED",
+                    "canonical_team_id": None,
+                    "canonical_opponent_team_id": None,
                     "team_identity_basis": "CURRENT_BOOTSTRAP_FIXTURE_SIDE_ONLY" if has_side else "UNRESOLVED_HISTORICAL_CLUB",
                     "home": home if has_side else None,
                     "kickoff_time": fixture.get("kickoff_time"),
@@ -289,6 +315,7 @@ def _official_fpl(
                     "dataset": "event_live",
                     "fixture_resolution_method": "OFFICIAL_EXPLAIN_FIXTURE",
                     "coverage_classification": "PARTIAL" if any(value is None for value in metrics.values()) or not has_side else "AVAILABLE",
+                    "missing_data_reason": "SOURCE_FIELD_MISSING_OR_UNSUPPORTED" if any(value is None for value in metrics.values()) else None,
                     **provenance,
                 }
                 seen.add(key)
@@ -349,6 +376,8 @@ def _official_fpl(
         "normalized_match_rows": len(current_rows),
         "finished_provisional_rows": sum(row["match_status"] == "FINISHED_PROVISIONAL" for row in current_rows),
         "live_rows": sum(row["match_status"] == "LIVE" for row in current_rows),
+        "eligible_completed_rows": sum(row["completed_match_fact_eligible"] for row in current_rows),
+        "normalization_readiness": "PARTIAL" if current_coverage.get("expected_gws") else "NOT_APPLICABLE",
         "unresolved_team_rows": len(unresolved_rows),
         "ambiguous_gw_rows": len(ambiguous_rows),
     }

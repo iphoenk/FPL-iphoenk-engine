@@ -63,6 +63,19 @@ def request_provenance(payload: dict[str, Any], request_id: str) -> dict[str, An
     }
 
 
+def completed_observation_eligible(status: str, stats: dict[str, Any], fixture: dict[str, Any]) -> bool:
+    """Never treat cached pre-completion statistics as completed match evidence."""
+    if status == "FINAL":
+        return stats.get("freshness_classification") in {"CURRENT", "REVALIDATED", "IMMUTABLE_FINAL"}
+    if status != "FINISHED_PROVISIONAL":
+        return False
+    if stats.get("freshness_classification") not in {"CURRENT", "REVALIDATED"} or fixture.get("freshness_classification") not in {"CURRENT", "REVALIDATED"}:
+        return False
+    observed = parse_kickoff(stats.get("source_revalidated_at") or stats.get("source_checked_at"))
+    fixture_observed = parse_kickoff(fixture.get("source_revalidated_at") or fixture.get("source_checked_at"))
+    return observed is not None and fixture_observed is not None and observed >= fixture_observed
+
+
 def participation(minutes: int | None, starts: int | None) -> dict[str, Any]:
     if minutes is None or minutes < 0:
         state = "UNKNOWN"
@@ -91,7 +104,7 @@ def participation(minutes: int | None, starts: int | None) -> dict[str, Any]:
     }
 
 
-def team_fixture_index(fixtures: list[dict[str, Any]], team_ids: list[int]) -> list[dict[str, Any]]:
+def team_fixture_index(fixtures: list[dict[str, Any]], team_ids: list[int], *, observed_at: str | None = None) -> list[dict[str, Any]]:
     """References into canonical fixtures, not a duplicate acquisition dataset."""
     result = []
     for team_id in sorted(set(team_ids)):
@@ -101,7 +114,10 @@ def team_fixture_index(fixtures: list[dict[str, Any]], team_ids: list[int]) -> l
         )
         completed = [row for row in rows if row.get("match_status") in COMPLETED
                      and parse_kickoff(row.get("kickoff_time")) is not None]
-        scheduled = [row for row in rows if row.get("match_status") == "SCHEDULED"]
+        as_of = parse_kickoff(observed_at)
+        scheduled = [row for row in rows if row.get("match_status") == "SCHEDULED"
+                     and as_of is not None and parse_kickoff(row.get("kickoff_time")) is not None
+                     and parse_kickoff(row.get("kickoff_time")) >= as_of]
         last = completed[-3:]
         result.append({
             "team_id": team_id,
@@ -122,7 +138,7 @@ def player_match_coverage(rows: list[dict[str, Any]], player_ids: set[int]) -> d
     zero = set()
     for row in rows:
         player = row.get("official_element_id")
-        if player not in player_ids or row.get("match_status") not in COMPLETED:
+        if player not in player_ids or row.get("completed_match_fact_eligible") is not True:
             continue
         minutes = row.get("minutes")
         if type(minutes) is int and minutes >= 0:

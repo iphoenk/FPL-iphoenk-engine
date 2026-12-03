@@ -1,6 +1,6 @@
 # V6 Fresh Data Platform
 
-> **Last runtime/documentation sync:** `2026-09-20T23:40:01+07:00`  
+> **Last runtime/documentation sync:** `2026-12-03T09:53:00+07:00`  
 > **Runtime contract basis:** `config/v6/schedule_policy.json` schema v6, `config/v6/source_activation.json` schema v4, `.github/workflows/v6-natural-data-ingestion.yml`, and the active `runtime-data-v6` publication model.
 
 ## Mission and authority
@@ -286,3 +286,7 @@ Every PR must carry the timestamp and documentation-sync metadata defined in `do
 ## Dashboard facts projection (F05)
 
 `build_dashboard_facts_projection(validated_snapshot, allowlist, *, now)` (publication/dashboard_facts_projection.py) returns `FPL_V6_DASHBOARD_FACTS_V1`, an allowlisted facts-only view: only the sections `health`, `identity`, `coverage`, `provenance` and `official_facts` can be requested, and only the listed fields are copied. A forbidden field name (picks, plans, tokens, scheduler control, licensed/raw provider data) or a secret-like value inside requested content raises `ProjectionBoundaryError` with a message that never contains the value. The core `status` (`FRESH`, `STALE`, `INVALID`, `IDENTITY_UNVERIFIED`, `UNKNOWN`) depends only on the validated snapshot, never on optional news. The role carries zero authority and `publication.public_export` is `false`. It is pure (no network, no logging) and is a schema/fixture boundary only: it is not wired into `artifact_catalog` or any workflow and does not export anything.
+
+## BARATAYUDA candidate contract (not deployed)
+
+The existing Official FPL acquisition budget is shared by finalized history and started, unsettled gameweeks. Normalized `player_matches` remains the legacy finalized group; `current_player_matches` is opt-in, disjoint and provisional/live. Use only `completed_match_fact_eligible` for completed current statistics; stale pre-completion observations are ineligible. Exact fixture and player identities are retained; historical club membership is not proven by bootstrap. Ambiguous aggregate and unresolved club groups are explicitly separate. Canonical fixture rows expose source flags, scores and status; team index lists chronological last three and future scheduled fixture as of the fixture observation. Null means unsupported/missing, not zero. No tactical predictions or decision logic are introduced. Non-EPL coverage and provider recovery remain unverified.

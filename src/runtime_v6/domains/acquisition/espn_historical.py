@@ -149,6 +149,10 @@ def collect_espn_history(source: dict[str, Any], client: Any,
             }
             fetched += 1
     spent += len(requests) * retries
+    from .espn_recent import collect_recent_competitions
+    recent = collect_recent_competitions(source, client, payload, previous, slots=max(0, slots - len(requests)))
+    spent += recent.get("requests_this_cycle", 0) * retries
+    fetched += recent.get("fetched_this_cycle", 0)
     remaining_dates = sum("history_scoreboard_" + d not in payload["data"] for d in dates)
     confirmed_events = verified_espn_events(payload["data"], dates)
     summary_count = sum("history_summary_" + str(e) in payload["data"] for e in confirmed_events)
@@ -185,6 +189,8 @@ def collect_espn_history(source: dict[str, Any], client: Any,
         "numeric_pstart_effect": "NONE",
         "new_scheduler_created": False,
     }
+    if recent:
+        payload["recent_competition_coverage"] = recent
     payload["historical_tactics_coverage"] = health
     payload.setdefault("coverage", {})["espn_historical_tactics"] = health
     payload["checked_at"] = utc_now()

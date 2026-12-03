@@ -671,6 +671,12 @@
       ],
       "historical_tactics": {
         "enabled": true,
+        "recent_competitions": {
+          "enabled": true,
+          "slugs": ["eng.1", "uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.fa", "eng.league_cup"],
+          "lookback_days": 21,
+          "max_requests_per_cycle": 3
+        },
         "dates_yyyymmdd": [
           "20260912",
           "20260913",
@@ -769,6 +775,7 @@
           "id": "merged_gw",
           "url": "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data/{{season.hyphen_short}}/gws/merged_gw.csv",
           "expect": "csv",
+          "max_body_bytes": 4000000,
           "validation": {
             "min_body_bytes": 1000,
             "required_text_any": [

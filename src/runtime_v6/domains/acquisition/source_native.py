@@ -861,11 +861,23 @@ def _rotowire(payload: dict[str, Any], identity_map: dict[str, Any]) -> dict[str
     return dataset
 
 
+def _espn(payload: dict[str, Any], identity_map: dict[str, Any]) -> dict[str, Any]:
+    from .espn_native import normalize_espn_facts
+    groups = normalize_espn_facts(payload)
+    dataset = _dataset(source_id="espn", payload=payload, semantic_class="NORMALIZED_FACT",
+                       authority="ESPN_SOURCE_NATIVE", record_groups=groups,
+                       normalization_status="NORMALIZED" if groups["fixtures"] else "EMPTY_OR_SCHEMA_UNAVAILABLE")
+    dataset["competition_coverage"] = payload.get("recent_competition_coverage") or {"status": "NOT_COLLECTED"}
+    dataset["canonical_identity_admission"] = "NOT_ESTABLISHED"
+    return dataset
+
+
 def build_source_native_datasets(
     results: dict[str, dict[str, Any]], identity_map: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
     parsers = {
         "official_fpl": _official_fpl,
+        "espn": _espn,
         "vaastav_fpl": _vaastav,
         "understat": _understat,
         "fotmob": _fotmob,

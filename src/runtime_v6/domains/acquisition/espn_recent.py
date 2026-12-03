@@ -212,7 +212,9 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         relevant = [row for row in observed if row["completed"] and isinstance(row["date"], str)
                     and start <= row["date"][:10] <= end
                     and (slug == "eng.1" or {row["home_team_id"], row["away_team_id"]} & epl_teams)]
-        scope[slug] = {"scoreboard_observed": bool(records), "window_end": end if records else None,
+        observed_end = max((record.get("window_end") for record in records
+                            if isinstance(record.get("window_end"), str)), default=None)
+        scope[slug] = {"scoreboard_observed": bool(records), "window_end": observed_end,
                        "window_start": start if range_complete else min(completed_days) if completed_days else None,
                        "requested_window_complete": range_complete or len(completed_days) == len(dates),
                        "observed_day_count": len(completed_days), "requested_day_count": len(dates),

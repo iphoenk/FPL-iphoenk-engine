@@ -3,12 +3,14 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 from typing import Any
 
 from .http_client import utc_now
 from .rotowire_normalizer import parse_rotowire_lineups
 from .fotmob_tactics import normalize_match_details
+from .match_facts import completed_observation_eligible, chronology, fixture_status, participation, player_match_coverage, request_provenance
 
 NORMALIZATION_VERSION = "V6_SOURCE_NATIVE_1"
 _JOINABLE = {"EXACT", "VERIFIED_MANUAL"}
@@ -46,7 +48,8 @@ def _float(value: Any) -> float | None:
     try:
         if value is None or str(value).strip() == "":
             return None
-        return float(str(value).strip())
+        result = float(str(value).strip())
+        return result if math.isfinite(result) else None
     except (TypeError, ValueError):
         return None
 
@@ -147,161 +150,245 @@ def _official_fpl(
     official = payload.get("official") or {}
     bootstrap = official.get("bootstrap")
     fixtures = official.get("fixtures")
-    event_live = official.get("event_live")
+    historical = official.get("event_live")
+    current = official.get("current_event_live")
     bootstrap = bootstrap if isinstance(bootstrap, dict) else {}
     fixtures = fixtures if isinstance(fixtures, list) else []
-    event_live = event_live if isinstance(event_live, dict) else {}
-
+    historical = historical if isinstance(historical, dict) else {}
+    current = current if isinstance(current, dict) else {}
     players = {
-        int(row.get("id")): row
-        for row in bootstrap.get("elements") or []
+        int(row["id"]): row for row in bootstrap.get("elements") or []
         if isinstance(row, dict) and _int(row.get("id")) is not None
     }
-    fixtures_by_id = {
-        int(row.get("id")): row
-        for row in fixtures
+    fixture_by_id = {
+        int(row["id"]): row for row in fixtures
         if isinstance(row, dict) and _int(row.get("id")) is not None
     }
+    events = {
+        row["id"]: row for row in bootstrap.get("events") or []
+        if isinstance(row, dict) and type(row.get("id")) is int
+    }
+    fixture_provenance = request_provenance(payload, "fixtures")
     position_map = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
-    rows: list[dict[str, Any]] = []
-    skipped = {
-        "missing_player": 0,
-        "missing_exact_fixture": 0,
-        "team_not_in_fixture": 0,
+    legacy_rows: list[dict[str, Any]] = []
+    current_rows: list[dict[str, Any]] = []
+    unresolved_rows: list[dict[str, Any]] = []
+    ambiguous_rows: list[dict[str, Any]] = []
+    seen: set[tuple[int, int]] = set()
+    skipped = {"missing_player": 0, "missing_exact_fixture": 0,
+               "team_not_in_fixture": 0, "duplicate_or_conflicting_fixture": 0,
+               "scheduled_or_unknown_current_fixture": 0, "wrong_event": 0}
+    integer_stats = {
+        "minutes": "minutes", "starts": "starts", "goals": "goals_scored",
+        "assists": "assists", "clean_sheets": "clean_sheets",
+        "goals_conceded": "goals_conceded", "saves": "saves",
+        "penalties_saved": "penalties_saved", "penalties_missed": "penalties_missed",
+        "yellow_cards": "yellow_cards", "red_cards": "red_cards",
+        "bonus": "bonus", "bps": "bps", "fpl_points": "total_points",
+        "shots": "shots", "shots_on_target": "shots_on_target",
+        "big_chances": "big_chances", "key_passes": "key_passes",
+        "clearances": "clearances", "blocks": "blocks", "interceptions": "interceptions",
     }
-
-    for gw_text, live in sorted(
-        event_live.items(),
-        key=lambda item: _int(item[0]) or 0,
-    ):
-        gw = _int(gw_text)
-        if gw is None or not isinstance(live, dict):
-            continue
-        for element in live.get("elements") or []:
-            if not isinstance(element, dict):
+    float_stats = {
+        "xg": "expected_goals", "xa": "expected_assists",
+        "xgi": "expected_goal_involvements", "xgc": "expected_goals_conceded",
+        "defensive": "defensive_contribution",
+        "clearances_blocks_interceptions": "clearances_blocks_interceptions",
+        "recoveries": "recoveries", "tackles": "tackles", "creativity": "creativity",
+        "influence": "influence", "threat": "threat",
+    }
+    # Finalized observations win if a malformed input contains both surfaces.
+    # Keep the legacy finalized-history group separate from opt-in current facts.
+    surfaces = ((historical, True), (current, False))
+    for surface, final_observation in surfaces:
+        for gw_text, live in sorted(surface.items(), key=lambda item: _int(item[0]) or 0):
+            gw = _int(gw_text)
+            if gw is None or not isinstance(live, dict):
                 continue
-            element_id = _int(element.get("id"))
-            player = players.get(element_id or -1)
-            if player is None:
-                skipped["missing_player"] += 1
+            if not final_observation and (str(gw) in historical or gw in historical):
                 continue
-            stats = element.get("stats")
-            stats = stats if isinstance(stats, dict) else {}
-            fixture_ids = sorted(
-                {
-                    fixture_id
-                    for row in element.get("explain") or []
-                    if isinstance(row, dict)
-                    and (fixture_id := _int(row.get("fixture"))) is not None
+            provenance = request_provenance(payload, f"event_live_gw{gw}")
+            elements = [row for row in live.get("elements") or [] if isinstance(row, dict)]
+            conflicts = set()
+            unique = {}
+            for element in elements:
+                element_id = _int(element.get("id"))
+                if element_id in unique and unique[element_id] != element:
+                    conflicts.add(element_id)
+                unique[element_id] = element
+            for element_id in sorted(conflicts, key=lambda item: item or 0):
+                skipped["duplicate_or_conflicting_fixture"] += 1
+                ambiguous_rows.append({
+                    "official_element_id": element_id, "gw": gw,
+                    "missing_data_reason": "CONFLICTING_PLAYER_EVENT_ROWS",
+                    "source_snapshot_id": provenance["source_snapshot_id"],
+                })
+            for element in unique.values():
+                if _int(element.get("id")) in conflicts:
+                    continue
+                if not isinstance(element, dict):
+                    continue
+                element_id = _int(element.get("id"))
+                player = players.get(element_id)
+                if player is None:
+                    skipped["missing_player"] += 1
+                    continue
+                stats = element.get("stats")
+                stats = stats if isinstance(stats, dict) else {}
+                fixture_ids = sorted({
+                    fid for explain in element.get("explain") or []
+                    if isinstance(explain, dict)
+                    and (fid := _int(explain.get("fixture"))) is not None
+                })
+                if len(fixture_ids) != 1:
+                    skipped["missing_exact_fixture"] += 1
+                    ambiguous_rows.append({
+                        "official_element_id": element_id, "gw": gw,
+                        "fixture_ids": fixture_ids,
+                        "missing_data_reason": "AMBIGUOUS_GW_AGGREGATE" if fixture_ids else "NO_EXACT_FIXTURE",
+                        "source_request_id": provenance["source_request_id"],
+                        "source_snapshot_id": provenance["source_snapshot_id"],
+                    })
+                    continue
+                fixture_id = fixture_ids[0]
+                fixture = fixture_by_id.get(fixture_id)
+                if not isinstance(fixture, dict):
+                    skipped["missing_exact_fixture"] += 1
+                    continue
+                if fixture.get("event") != gw:
+                    skipped["wrong_event"] += 1
+                    continue
+                key = (element_id, fixture_id)
+                if key in seen:
+                    skipped["duplicate_or_conflicting_fixture"] += 1
+                    continue
+                status = fixture_status(fixture, events.get(gw), final_observation=final_observation)
+                if not final_observation and status not in {"LIVE", "FINISHED_PROVISIONAL"}:
+                    # Scheduled fixture zero stats are not actual participation.
+                    skipped["scheduled_or_unknown_current_fixture"] += 1
+                    continue
+                team_candidate = _int(player.get("team"))
+                team_h = _int(fixture.get("team_h"))
+                team_a = _int(fixture.get("team_a"))
+                has_side = team_candidate is not None and team_candidate in {team_h, team_a}
+                home = team_candidate == team_h if has_side else None
+                opponent = (team_a if home else team_h) if has_side else None
+                has_side = has_side and opponent is not None
+                metrics = {
+                    **{name: _int(stats.get(native)) for name, native in integer_stats.items()},
+                    **{name: _float(stats.get(native)) for name, native in float_stats.items()},
                 }
-            )
-            if len(fixture_ids) != 1:
-                skipped["missing_exact_fixture"] += 1
-                continue
-            fixture_id = fixture_ids[0]
-            fixture = fixtures_by_id.get(fixture_id)
-            if not isinstance(fixture, dict):
-                skipped["missing_exact_fixture"] += 1
-                continue
-
-            team_id = _int(player.get("team"))
-            team_h = _int(fixture.get("team_h"))
-            team_a = _int(fixture.get("team_a"))
-            if team_id is None or team_id not in {team_h, team_a}:
-                skipped["team_not_in_fixture"] += 1
-                continue
-            home = team_id == team_h
-            opponent = team_a if home else team_h
-            if opponent is None:
-                skipped["missing_exact_fixture"] += 1
-                continue
-
-            rows.append(
-                {
+                observed_participation = participation(metrics["minutes"], metrics["starts"])
+                row = {
                     "source_native_player_id": element_id,
                     "source_native_fixture_id": fixture_id,
                     "source_native_opponent_team_id": opponent,
                     "official_element_id": element_id,
+                    "canonical_player_id": f"fpl:{element_id}",
                     "identity_status": "EXACT",
                     "official_fixture_id": fixture_id,
+                    "canonical_fixture_id": f"fpl-fixture:{fixture_id}",
                     "fixture_identity_status": "EXACT",
                     "official_opponent_team_id": opponent,
-                    "opponent_identity_status": "EXACT",
+                    "opponent_identity_status": "EXACT" if has_side else "UNRESOLVED",
                     "gw": gw,
-                    "position": position_map.get(
-                        _int(player.get("element_type"))
-                    ),
-                    "team_id": team_id,
-                    "minutes": _int(stats.get("minutes")) or 0,
-                    "starts": _int(stats.get("starts")) or 0,
-                    "starter": (_int(stats.get("starts")) or 0) > 0,
-                    "home": home,
+                    "season": payload.get("season"),
+                    "competition_id": "EPL",
+                    "match_status": status,
+                    "completed_match_fact_eligible": completed_observation_eligible(status, provenance, fixture_provenance),
+                    "fixture_source_snapshot_id": fixture_provenance["source_snapshot_id"],
+                    "fixture_source_checked_at": fixture_provenance["source_checked_at"],
+                    "position": position_map.get(_int(player.get("element_type"))),
+                    "position_semantics": "FPL_FANTASY_CLASSIFICATION_NOT_ACTUAL_POSITION",
+                    "team_id": team_candidate if has_side else None,
+                    "historical_club_identity_status": "UNVERIFIED",
+                    "canonical_team_id": None,
+                    "canonical_opponent_team_id": None,
+                    "team_identity_basis": "CURRENT_BOOTSTRAP_FIXTURE_SIDE_ONLY" if has_side else "UNRESOLVED_HISTORICAL_CLUB",
+                    "home": home if has_side else None,
                     "kickoff_time": fixture.get("kickoff_time"),
                     "team_h_score": _int(fixture.get("team_h_score")),
                     "team_a_score": _int(fixture.get("team_a_score")),
-                    "goals": _int(stats.get("goals_scored")) or 0,
-                    "assists": _int(stats.get("assists")) or 0,
-                    "xg": _float(stats.get("expected_goals")),
-                    "xa": _float(stats.get("expected_assists")),
-                    "xgi": _float(
-                        stats.get("expected_goal_involvements")
-                    ),
-                    "xgc": _float(
-                        stats.get("expected_goals_conceded")
-                    ),
-                    "clean_sheets": _int(stats.get("clean_sheets")) or 0,
-                    "goals_conceded": _int(stats.get("goals_conceded")) or 0,
-                    "saves": _int(stats.get("saves")) or 0,
-                    "penalties_saved": _int(stats.get("penalties_saved")) or 0,
-                    "penalties_missed": _int(stats.get("penalties_missed")) or 0,
-                    "yellow_cards": _int(stats.get("yellow_cards")) or 0,
-                    "red_cards": _int(stats.get("red_cards")) or 0,
-                    "bonus": _int(stats.get("bonus")) or 0,
-                    "bps": _int(stats.get("bps")) or 0,
-                    "defensive": _float(
-                        stats.get("defensive_contribution")
-                    ),
-                    "clearances_blocks_interceptions": _float(
-                        stats.get("clearances_blocks_interceptions")
-                    ),
-                    "recoveries": _float(stats.get("recoveries")),
-                    "tackles": _float(stats.get("tackles")),
-                    "creativity": _float(stats.get("creativity")),
-                    "influence": _float(stats.get("influence")),
-                    "threat": _float(stats.get("threat")),
-                    "fpl_points": _int(stats.get("total_points")) or 0,
+                    **metrics,
+                    **observed_participation,
                     "source": "official_fpl",
                     "dataset": "event_live",
                     "fixture_resolution_method": "OFFICIAL_EXPLAIN_FIXTURE",
-                    "source_checked_at": payload.get("checked_at"),
+                    "coverage_classification": "PARTIAL" if any(value is None for value in metrics.values()) or not has_side else "AVAILABLE",
+                    "missing_data_reason": "SOURCE_FIELD_MISSING_OR_UNSUPPORTED" if any(value is None for value in metrics.values()) else None,
+                    **provenance,
                 }
-            )
+                seen.add(key)
+                if not has_side:
+                    skipped["team_not_in_fixture"] += 1
+                    row["missing_data_reason"] = "HISTORICAL_CLUB_NOT_RESOLVED_FROM_CURRENT_BOOTSTRAP"
+                    unresolved_rows.append(row)
+                elif final_observation:
+                    legacy_rows.append(row)
+                else:
+                    current_rows.append(row)
 
+    for group in (legacy_rows, current_rows, unresolved_rows):
+        group.sort(key=chronology)
     history = payload.get("official_history") or {}
+    current_coverage = payload.get("current_match_coverage") or {}
     status = (
-        "NORMALIZED"
-        if rows and history.get("status") == "GREEN"
-        else "PARTIAL"
-        if rows
+        "NORMALIZED" if legacy_rows and history.get("status") == "GREEN"
+        else "PARTIAL" if legacy_rows or current_rows or unresolved_rows
         else "EMPTY_OR_SCHEMA_UNAVAILABLE"
     )
     dataset = _dataset(
-        source_id="official_fpl",
-        payload=payload,
-        semantic_class="NORMALIZED_FACT",
-        authority="OFFICIAL_FPL",
-        record_groups={"player_matches": rows},
-        normalization_status=status,
+        source_id="official_fpl", payload=payload, semantic_class="NORMALIZED_FACT",
+        authority="OFFICIAL_FPL", normalization_status=status,
+        record_groups={
+            "player_matches": legacy_rows,
+            "current_player_matches": current_rows,
+            "unresolved_player_matches": unresolved_rows,
+            "ambiguous_event_aggregates": ambiguous_rows,
+        },
     )
+    dataset["match_fact_contract"] = {
+        "version": 1,
+        "legacy_group": "player_matches",
+        "current_group": "current_player_matches",
+        "unresolved_group": "unresolved_player_matches",
+        "primary_key": ["official_element_id", "official_fixture_id"],
+        "chronology": "KICKOFF_TIME_ASCENDING",
+        "completed_match_statuses": ["FINAL", "FINISHED_PROVISIONAL"],
+        "null_reason": "SOURCE_FIELD_MISSING_OR_UNSUPPORTED",
+        "historical_team_membership_verified": False,
+        "zero_minutes_is_not_injury_suspension_or_unused_substitute": True,
+        "substitution_timing_not_inferred": True,
+        "finalized_history_group_scope_preserved": True,
+    }
     dataset["history_coverage"] = {
         "finished_gws": list(history.get("finished_gws") or []),
         "available_gws": list(history.get("available_gws") or []),
         "missing_gws": list(history.get("missing_gws") or []),
-        "normalized_match_rows": len(rows),
+        "normalized_match_rows": len(legacy_rows),
         "skipped_rows": skipped,
         "fixture_resolution": "OFFICIAL_EXPLAIN_FIXTURE_ONLY",
         "aggregate_gw_stats_split_across_dgw": False,
         "ambiguous_fixture_rows_fabricated": False,
+    }
+    dataset["current_match_coverage"] = {
+        **current_coverage,
+        "normalized_match_rows": len(current_rows),
+        "finished_provisional_rows": sum(row["match_status"] == "FINISHED_PROVISIONAL" for row in current_rows),
+        "live_rows": sum(row["match_status"] == "LIVE" for row in current_rows),
+        "eligible_completed_rows": sum(row["completed_match_fact_eligible"] for row in current_rows),
+        "normalization_readiness": "PARTIAL" if current_coverage.get("expected_gws") else "NOT_APPLICABLE",
+        "unresolved_team_rows": len(unresolved_rows),
+        "ambiguous_gw_rows": len(ambiguous_rows),
+    }
+    all_rows = legacy_rows + current_rows + unresolved_rows
+    dataset["player_match_coverage"] = player_match_coverage(all_rows, set(players))
+    dataset["match_field_coverage"] = {
+        name: {
+            "available": sum(row.get(name) is not None for row in all_rows),
+            "missing": sum(row.get(name) is None for row in all_rows),
+        }
+        for name in sorted(set(integer_stats) | set(float_stats) | set(participation(None, None)))
     }
     return dataset
 

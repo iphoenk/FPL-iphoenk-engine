@@ -77,6 +77,7 @@
         "max_backfill_requests_per_cycle": 8,
         "endpoint_template": "https://fantasy.premierleague.com/api/event/{gw}/live/",
         "finalized_only": true,
+        "current_fixture_live_enabled": true,
         "authority": "OFFICIAL_FPL"
       }
     },

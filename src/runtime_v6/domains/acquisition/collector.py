@@ -208,6 +208,8 @@ def run() -> dict[str, Any]:
                 RuntimeError("source_missing_after_dependency_execution"),
             )
         results[source["id"]].setdefault("entity_scopes", entity_scopes_for_source(source))
+        if source["id"] == "official_fpl":
+            results[source["id"]]["season"] = config.get("season")
         write_source(source["id"], results[source["id"]])
 
     official = results.get("official_fpl") or _isolated_failure(

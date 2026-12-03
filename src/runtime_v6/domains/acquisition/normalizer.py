@@ -5,6 +5,7 @@ from typing import Any
 from .artifact_provenance import source_snapshot_ids_for_payload
 from .http_client import utc_now
 from .identity import external_ids_for_player
+from .match_facts import chronology, fixture_status, request_provenance, team_fixture_index
 
 CANONICAL_NORMALIZATION_VERSION = "V6_CANONICAL_FPL_1"
 
@@ -103,32 +104,61 @@ def build_canonical_teams(official_snapshot: dict[str, Any]) -> dict[str, Any]:
 
 def build_canonical_fixtures(official_snapshot: dict[str, Any]) -> dict[str, Any]:
     fixtures = (official_snapshot.get("official") or {}).get("fixtures") or []
+    bootstrap = _official_bootstrap(official_snapshot)
+    events = {
+        row["id"]: row for row in bootstrap.get("events") or []
+        if isinstance(row, dict) and type(row.get("id")) is int
+    }
     rows = []
     for fixture in fixtures:
+        if not isinstance(fixture, dict):
+            continue
         fixture_id = fixture.get("id")
         if fixture_id is None:
             continue
-        rows.append(
-            {
-                "canonical_fixture_id": f"fpl-fixture:{fixture_id}",
-                "official_fpl_fixture_id": fixture_id,
-                "event": fixture.get("event"),
-                "kickoff_time": fixture.get("kickoff_time"),
-                "team_h": fixture.get("team_h"),
-                "team_a": fixture.get("team_a"),
-                "finished": fixture.get("finished"),
-                "started": fixture.get("started"),
-                "identity_authority": "official_fpl",
-            }
-        )
+        rows.append({
+            "canonical_fixture_id": f"fpl-fixture:{fixture_id}",
+            "official_fpl_fixture_id": fixture_id,
+            "event": fixture.get("event"),
+            "kickoff_time": fixture.get("kickoff_time"),
+            "team_h": fixture.get("team_h"),
+            "team_a": fixture.get("team_a"),
+            "finished": fixture.get("finished"),
+            "started": fixture.get("started"),
+            "finished_provisional": fixture.get("finished_provisional"),
+            "match_status": fixture_status(fixture, events.get(fixture.get("event"))),
+            "team_h_score": fixture.get("team_h_score"),
+            "team_a_score": fixture.get("team_a_score"),
+            "competition_id": "EPL",
+            "season": official_snapshot.get("season"),
+            "identity_authority": "official_fpl",
+        })
+    rows.sort(key=chronology)
+    team_ids = [
+        row["id"] for row in bootstrap.get("teams") or []
+        if isinstance(row, dict) and type(row.get("id")) is int
+    ]
+    fixture_observation = request_provenance(official_snapshot, "fixtures")
     return {
         "schema_version": 1,
-        **_canonical_descriptor(
-            official_snapshot,
-            primary_keys=["official_fpl_fixture_id"],
-        ),
+        **_canonical_descriptor(official_snapshot, primary_keys=["official_fpl_fixture_id"]),
         "fixture_count": len(rows),
         "fixtures": rows,
+        "fixture_observation": fixture_observation,
+        "team_fixture_index": team_fixture_index(rows, team_ids, observed_at=fixture_observation["source_revalidated_at"] or fixture_observation["source_checked_at"]),
+        "team_match_fact_contract": {
+            "version": 1,
+            "competition_id": "EPL",
+            "chronology": "KICKOFF_TIME_ASCENDING",
+            "last_three_completed_includes_provisional": True,
+            "scores_from_official_fixture_only": True,
+            "unsupported_team_fields": [
+                "xg", "xgc", "shots", "shots_conceded", "shots_on_target",
+                "big_chances", "possession", "starting_formation", "starting_lineup",
+                "substitution_events",
+            ],
+            "missing_data_reason": "NOT_PROVIDED_BY_OFFICIAL_FPL_FIXTURE_SURFACE",
+        },
     }
 
 

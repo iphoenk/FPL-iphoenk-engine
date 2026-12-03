@@ -26,3 +26,11 @@ def test_unresolved_historical_team_does_not_erase_actual_appearance():
     idx, = player_recent_fixture_index(groups,{1:3})
     assert idx["last_three_actual_appearance_fixture_ids"] == [1]
     assert idx["appearance_history_coverage"] == "INSUFFICIENT_APPEARANCES"
+
+
+def test_final_observation_supersedes_conflicting_provisional_records():
+    groups = {"current_player_matches": [row(1, 20, "FINISHED_PROVISIONAL"), row(1, 40, "FINISHED_PROVISIONAL")],
+              "unresolved_player_matches": [row(1, 90)]}
+    assert completed_player_fact_view(groups) == [row(1, 90)]
+    groups["unresolved_player_matches"].append(row(1, 80))
+    assert completed_player_fact_view(groups) == []

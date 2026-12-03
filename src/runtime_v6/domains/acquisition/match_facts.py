@@ -182,6 +182,9 @@ def completed_player_fact_view(groups: dict[str, Any]) -> list[dict[str, Any]]:
             elif prior.get("match_status") != row.get("match_status"):
                 if row["match_status"] == "FINAL":
                     chosen[key] = row
+                    # Conflicts in lower-authority provisional observations must
+                    # not suppress a later authoritative finalized observation.
+                    rejected.discard(key)
             else:
                 rejected.add(key)
     return sorted((row for key, row in chosen.items() if key not in rejected), key=chronology)

@@ -241,6 +241,54 @@ def _finalized_event_live_request(
     }
 
 
+def _event_live_timestamp(value: Any):
+    from datetime import datetime, timezone
+
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return stamp.astimezone(timezone.utc) if stamp.tzinfo else None
+    except ValueError:
+        return None
+
+
+def _accept_event_live_attempt(
+    request: dict[str, Any],
+    attempt: dict[str, Any],
+    previous: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Retain the actual source observation time; do not relabel a failed poll."""
+    previous = previous if _usable_event_live(previous) else None
+    previous_stamp = _event_live_timestamp(
+        (previous or {}).get("revalidated_at") or (previous or {}).get("checked_at")
+    )
+    attempt_stamp = _event_live_timestamp(attempt.get("checked_at"))
+    if previous_stamp is not None and (
+        attempt_stamp is None or attempt_stamp < previous_stamp
+    ):
+        attempt = {**attempt, "status": "STALE_OBSERVATION_REJECTED"}
+    if attempt.get("status") == "AVAILABLE" and _usable_event_live(attempt):
+        row = {**attempt, "data_origin": "CURRENT_CYCLE"}
+        old_digest = (previous or {}).get("sha256")
+        if old_digest and old_digest != row.get("sha256"):
+            row["supersedes_sha256"] = old_digest
+        return row, True
+    if attempt.get("status") == "NOT_MODIFIED" and previous is not None:
+        row = _merge_last_good([request], [attempt], {"data": {
+            request["id"]: previous,
+        }})[request["id"]]
+        return row, True
+    if previous is not None:
+        return {
+            **previous,
+            "data_origin": "LAST_GOOD_CACHE",
+            "latest_attempt_status": attempt.get("status"),
+            "latest_attempt_checked_at": attempt.get("checked_at"),
+        }, False
+    return None, False
+
+
 def _attach_finalized_event_live_history(
     source: dict[str, Any],
     client: AcquisitionClient,
@@ -255,81 +303,118 @@ def _attach_finalized_event_live_history(
     previous_data = _previous_data(previous)
     bootstrap = (data.get("bootstrap") or {}).get("json")
     bootstrap = bootstrap if isinstance(bootstrap, dict) else {}
-    finished_gws = sorted(
-        int(row.get("id") or 0)
-        for row in bootstrap.get("events") or []
-        if isinstance(row, dict)
-        and row.get("finished") is True
-        and int(row.get("id") or 0) > 0
-    )
-    max_backfill = max(
-        1,
-        int(history_cfg.get("max_backfill_requests_per_cycle") or 8),
-    )
-
-    fetched = 0
-    reused = 0
-    missing: list[int] = []
-    attempts: list[dict[str, Any]] = []
-    missing_to_fetch: list[int] = []
+    fixture_payload = (data.get("fixtures") or {}).get("json")
+    fixtures = fixture_payload if isinstance(fixture_payload, list) else []
+    event_rows = {
+        row["id"]: row for row in bootstrap.get("events") or []
+        if isinstance(row, dict) and type(row.get("id")) is int and row["id"] > 0
+    }
+    # Event settlement and actual fixture completion are separate facts.
+    settled = {
+        gw for gw, event in event_rows.items()
+        if event.get("finished") is True and event.get("data_checked") is True
+    }
+    cached_final = {
+        gw for gw in event_rows
+        if (previous_data.get(f"event_live_gw{gw}") or {}).get("finalized_gw") is True
+        and _usable_event_live(previous_data.get(f"event_live_gw{gw}"))
+    }
+    # A stale/regressed bootstrap cannot downgrade a previously settled payload.
+    finished_gws = sorted(settled | cached_final)
+    finality_conflicts = sorted(cached_final - settled)
+    active: dict[int, str] = {}
+    if history_cfg.get("current_fixture_live_enabled") is True:
+        for fixture in fixtures:
+            if not isinstance(fixture, dict):
+                continue
+            gw = fixture.get("event")
+            kickoff = fixture.get("kickoff_time")
+            if (
+                type(gw) is int and gw in event_rows and gw not in finished_gws
+                and isinstance(kickoff, str)
+                and (
+                    fixture.get("started") is True
+                    or fixture.get("finished_provisional") is True
+                    or fixture.get("finished") is True
+                )
+            ):
+                active[gw] = max(active.get(gw, ""), kickoff)
+    # The existing eight-request history budget is shared, not increased.
+    max_backfill = max(1, int(history_cfg.get("max_backfill_requests_per_cycle") or 8))
+    fetched = reused = 0
+    history_attempts: list[dict[str, Any]] = []
+    current_attempts: list[dict[str, Any]] = []
+    current_fresh: set[int] = set()
+    current_candidates = set(active)
+    final_missing: list[int] = []
 
     for gw in finished_gws:
         request_id = f"event_live_gw{gw}"
         previous_row = previous_data.get(request_id)
-        if (
-            isinstance(previous_row, dict)
-            and previous_row.get("finalized_gw") is True
-            and _usable_event_live(previous_row)
-        ):
-            row = dict(previous_row)
-            row["data_origin"] = "FINALIZED_IMMUTABLE_CACHE"
-            row["latest_attempt_status"] = "FINALIZED_CACHE_REUSE"
-            data[request_id] = row
+        if gw in cached_final:
+            data[request_id] = {
+                **previous_row,
+                "data_origin": "FINALIZED_IMMUTABLE_CACHE",
+                "latest_attempt_status": "FINALIZED_CACHE_REUSE",
+            }
             reused += 1
         else:
-            missing_to_fetch.append(gw)
+            final_missing.append(gw)
 
-    for gw in missing_to_fetch[:max_backfill]:
-        request_cfg = _finalized_event_live_request(source, gw)
-        request_id = str(request_cfg["id"])
-        attempt = client.fetch(
-            source,
-            request_cfg,
-            previous=previous_data.get(request_id),
-        )
-        attempt["gw"] = int(gw)
-        attempts.append(attempt)
-        if attempt.get("status") == "AVAILABLE" and _usable_event_live(attempt):
-            row = dict(attempt)
-            row["data_origin"] = "CURRENT_CYCLE"
-            row["finalized_gw"] = True
-            row["finalized_at"] = payload.get("checked_at") or utc_now()
-            data[request_id] = row
-            fetched += 1
-        elif (
-            isinstance(previous_data.get(request_id), dict)
-            and _usable_event_live(previous_data.get(request_id))
-        ):
-            row = dict(previous_data[request_id])
-            row["data_origin"] = "LAST_GOOD_CACHE"
-            row["latest_attempt_status"] = attempt.get("status")
-            row["latest_attempt_checked_at"] = attempt.get("checked_at")
-            data[request_id] = row
+    # New current observations first; remaining capacity backfills finalized history.
+    # Failed finalization retains the last provisional payload, never promotes it.
+    ordered_current = sorted(active, key=lambda gw: (active[gw], gw), reverse=True)
+    targets = ([(gw, False) for gw in ordered_current] +
+               [(gw, True) for gw in final_missing])
+    for index, (gw, final) in enumerate(targets):
+        request = _finalized_event_live_request(source, gw)
+        request_id = request["id"]
+        prior = previous_data.get(request_id)
+        if index < max_backfill:
+            try:
+                attempt = client.fetch(source, request, previous=prior)
+            except Exception as exc:
+                attempt = _failed_attempt(source, request, exc)
+            attempt["gw"] = gw
+            (history_attempts if final else current_attempts).append(attempt)
         else:
-            missing.append(gw)
+            attempt = {"status": "HISTORY_BUDGET_DEFERRED"}
+        row, fresh = _accept_event_live_attempt(request, attempt, prior)
+        if row is None:
+            continue
+        row["finalized_gw"] = bool(final and fresh)
+        if row["finalized_gw"]:
+            row["finalized_at"] = row.get("revalidated_at") or row.get("checked_at")
+            fetched += 1
+        else:
+            current_candidates.add(gw)
+            if fresh:
+                current_fresh.add(gw)
+        data[request_id] = row
 
-    for gw in missing_to_fetch[max_backfill:]:
-        missing.append(gw)
-
-    available_gws = sorted(
-        gw
-        for gw in finished_gws
-        if _usable_event_live(data.get(f"event_live_gw{gw}"))
-    )
+    available_gws = [
+        gw for gw in finished_gws
+        if (data.get(f"event_live_gw{gw}") or {}).get("finalized_gw") is True
+        and _usable_event_live(data.get(f"event_live_gw{gw}"))
+    ]
     missing = sorted(set(finished_gws) - set(available_gws))
-    complete = available_gws == finished_gws
-
-    payload["history_attempts"] = attempts
+    complete = not missing and not finality_conflicts
+    current_available = [
+        gw for gw in sorted(current_candidates)
+        if _usable_event_live(data.get(f"event_live_gw{gw}"))
+        and not (data.get(f"event_live_gw{gw}") or {}).get("finalized_gw")
+    ]
+    core_stale = any(
+        (data.get(key) or {}).get("data_origin") == "LAST_GOOD_CACHE"
+        or not (data.get(key) or {}).get("json")
+        for key in ("bootstrap", "fixtures")
+    )
+    current_status = (
+        "NOT_APPLICABLE" if not current_candidates and not core_stale else
+        "GREEN" if current_candidates == current_fresh and not core_stale else "AMBER"
+    )
+    payload["history_attempts"] = history_attempts
+    payload["current_match_attempts"] = current_attempts
     payload["official_history"] = {
         "authority": "OFFICIAL_FPL",
         "surface": "EVENT_LIVE_FINALIZED_GW",
@@ -342,19 +427,34 @@ def _attach_finalized_event_live_history(
         "max_backfill_requests_per_cycle": max_backfill,
         "future_gws_requested": False,
         "finalized_payloads_are_immutable_cache": True,
+        "finality_conflict_gws": finality_conflicts,
     }
-    payload.setdefault("coverage", {}).update(
-        {
-            "finalized_event_live_expected_gws": len(finished_gws),
-            "finalized_event_live_available_gws": len(available_gws),
-            "finalized_event_live_missing_gws": missing,
-            "finalized_event_live_complete": complete,
-        }
-    )
+    payload["current_match_coverage"] = {
+        "authority": "OFFICIAL_FPL",
+        "surface": "EVENT_LIVE_CURRENT_FIXTURES",
+        "status": current_status,
+        "expected_gws": sorted(current_candidates),
+        "available_gws": current_available,
+        "fresh_gws": sorted(current_fresh),
+        "missing_gws": sorted(current_candidates - set(current_available)),
+        "stale_gws": sorted(set(current_available) - current_fresh),
+        "fixture_or_bootstrap_stale": core_stale,
+        "shared_history_request_budget": max_backfill,
+        "requests_attempted": len(history_attempts) + len(current_attempts),
+        "future_gws_requested": False,
+    }
+    payload.setdefault("coverage", {}).update({
+        "finalized_event_live_expected_gws": len(finished_gws),
+        "finalized_event_live_available_gws": len(available_gws),
+        "finalized_event_live_missing_gws": missing,
+        "finalized_event_live_complete": complete,
+        "current_event_live_status": current_status,
+        "current_event_live_expected_gws": len(current_candidates),
+        "current_event_live_available_gws": len(current_available),
+    })
     if any(
-        row.get("status") == "AVAILABLE"
-        and row.get("content_changed") is True
-        for row in attempts
+        row.get("status") == "AVAILABLE" and row.get("content_changed") is True
+        for row in history_attempts + current_attempts
     ):
         payload["changed"] = True
 
@@ -365,18 +465,15 @@ def collect_official(
     previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = collect_http(source, client, previous)
-    _attach_finalized_event_live_history(
-        source,
-        client,
-        payload,
-        previous,
-    )
+    _attach_finalized_event_live_history(source, client, payload, previous)
     data = payload.get("data") or {}
     event_live = {
         str(gw): (data.get(f"event_live_gw{gw}") or {}).get("json")
-        for gw in (payload.get("official_history") or {}).get(
-            "available_gws"
-        )
+        for gw in (payload.get("official_history") or {}).get("available_gws") or []
+    }
+    current_event_live = {
+        str(gw): (data.get(f"event_live_gw{gw}") or {}).get("json")
+        for gw in (payload.get("current_match_coverage") or {}).get("available_gws") or []
     }
     payload["semantic_class"] = "FACT"
     payload["official"] = {
@@ -384,6 +481,7 @@ def collect_official(
         "fixtures": (data.get("fixtures") or {}).get("json"),
         "event_status": (data.get("event_status") or {}).get("json"),
         "event_live": event_live,
+        "current_event_live": current_event_live,
     }
     return payload
 

@@ -130,8 +130,27 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
     # Retry unsupported ranges with a real day, then walk backward across
     # subsequent natural cycles. Each date has its own retained source snapshot.
     dates = [(now.date() - timedelta(days=n)).isoformat() for n in range(days + 1)]
-    due = [(slug, day) for day in dates for slug in slugs
-           if day not in attempted_dates[slug] and access_denied_days.get(slug) != end]
+    refreshed_this_cycle = set()
+
+    def current_day_stale(slug):
+        key = f"recent_scoreboard_{slug}_{end.replace('-', '')}"
+        record = data.get(key) or data.get("recent_scoreboard_" + slug)
+        if not isinstance(record, dict):
+            return True
+        try:
+            checked = datetime.fromisoformat(record["checked_at"].replace("Z", "+00:00"))
+            age = now - checked
+            return not (-timedelta(minutes=2) <= age < timedelta(minutes=90))
+        except (KeyError, AttributeError, TypeError, ValueError):
+            return True
+
+    def pending_days():
+        return [(slug, day) for day in dates for slug in slugs
+                if access_denied_days.get(slug) != end
+                and (day not in attempted_dates[slug]
+                     or (day == end and slug not in refreshed_this_cycle and current_day_stale(slug)))]
+
+    due = pending_days()
     # Spend unused shared slots on other missing dates. A completed event
     # reserves the remaining slots for its summary below; otherwise a single
     # daily scoreboard per cycle needlessly starves the rolling window.
@@ -151,14 +170,18 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
             elif row is not None:
                 range_unsupported.discard(slug)
                 attempted_dates[slug].update(dates)
+                refreshed_this_cycle.add(slug)
             else:
                 # An access denial or rate limit is never retried as another
                 # endpoint format within the same daily acquisition window.
                 attempted_dates[slug].add(day)
                 if attempts[-1]["http_status"] in {401, 403, 429}:
                     access_denied_days[slug] = end
-        if row is None and (not attempts or attempts[-1]["http_status"] == 400 or slug in range_unsupported) and len(attempts) < cap:
+        if row is None and access_denied_days.get(slug) != end and (not attempts or attempts[-1]["http_status"] == 400 or slug in range_unsupported
+                            or (day == end and day in attempted_dates[slug])) and len(attempts) < cap:
             daily_fetched = True
+            if day == end:
+                refreshed_this_cycle.add(slug)
             row = fetch({"id": daily_key, "url": f"{_BASE}/{slug}/scoreboard?dates={day.replace('-', '')}",
                          "expect": "json", "max_body_bytes": 3000000,
                          "validation": {"required_json_paths": ["leagues", "events"]}})
@@ -177,9 +200,7 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         elif key in data:
             data[key] = {**data[key], "last_attempt_day": end, "data_origin": "LAST_GOOD_CACHE",
                          "latest_attempt_status": attempts[-1]["status"] if not row else "SCOPE_MISMATCH"}
-        due = [(candidate_slug, candidate_day) for candidate_day in dates for candidate_slug in slugs
-               if candidate_day not in attempted_dates[candidate_slug]
-               and access_denied_days.get(candidate_slug) != end]
+        due = pending_days()
         if valid and any(event["completed"] for event in scoreboard_events(row["json"], slug)):
             break
     # Preserve previously admitted, identity-checked completed summaries even

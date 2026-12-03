@@ -146,3 +146,19 @@ def test_cached_same_day_scoreboard_does_not_claim_freshness():
                                          now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
     assert result["scope"]["eng.1"]["freshness"] == "STALE_OR_MISSING"
     assert result["scope"]["eng.1"]["requested_window_complete"] is False
+
+
+def test_response_checked_seconds_after_cycle_start_is_fresh():
+    from datetime import datetime, timezone
+
+    class Client:
+        def fetch(self, source, request):
+            return {"status": "AVAILABLE", "http_status": 200, "sha256": "a"*64,
+                    "checked_at": "2026-12-03T14:00:07Z",
+                    "json": {"leagues": [{"slug": "eng.1"}], "events": []}}
+
+    source = {"historical_tactics": {"recent_competitions": {
+        "enabled": True, "slugs": ["eng.1"], "lookback_days": 1, "max_requests_per_cycle": 3}}}
+    result = collect_recent_competitions(source, Client(), {"data": {}}, None, slots=1,
+                                         now=datetime(2026, 12, 3, 14, tzinfo=timezone.utc))
+    assert result["scope"]["eng.1"]["freshness"] == "CURRENT_DAY"

@@ -206,7 +206,9 @@ def collect_recent_competitions(source, client, payload, previous, *, slots, now
         checked_at = current_day.get("checked_at")
         try:
             age = now - datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
-            fresh = timedelta(0) <= age <= timedelta(minutes=90)
+            # The HTTP check completes after the cycle's `now` was captured.
+            # Allow that small in-cycle skew, never an arbitrarily future date.
+            fresh = -timedelta(minutes=2) <= age <= timedelta(minutes=90)
         except (AttributeError, TypeError, ValueError):
             fresh = False
         relevant = [row for row in observed if row["completed"] and isinstance(row["date"], str)

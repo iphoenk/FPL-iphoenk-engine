@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "normalization_version": "V6_NOAUTH_SOURCE_NATIVE_1",
+  "source_id": "thesportsdb_v1",
+  "generated_at": "2026-12-05T13:30:28.532933+00:00",
+  "effective_at": "2026-12-05T13:30:22.049642+00:00",
+  "canonical": true,
+  "semantic_class": "NORMALIZED_FACT",
+  "authority": "THESPORTSDB",
+  "source_snapshot_ids": [
+    "54bc7080a43937efa3b0140ba32e6368da320e6bf1099b6bfe0b71a779ede87d",
+    "9ba8a5e1091799354a52dcc9ae915d822fe54a8061387d080950d8caa71815e3",
+    "d53bc329e0969822ccda52e962af580346dc629ad9adc97208c5bf4b73b7331c"
+  ],
+  "source_health": "GREEN",
+  "source_effective_state": "LIVE_CHANGED",
+  "current_run_action": "FETCHED",
+  "normalization_status": "NORMALIZED",
+  "record_count": 3,
+  "record_groups": {
+    "competition": [
+      {
+        "source_native_id": "4328",
+        "name": "English Premier League",
+        "alternate_name": "Premier League, EPL, England",
+        "sport": "Soccer",
+        "country": "England"
+      }
+    ],
+    "events": [
+      {
+        "source_native_id": "2494130",
+        "source_native_league_id": "4328",
+        "event_name": "Manchester United vs Coventry City",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "14",
+        "timestamp": "2026-12-05T15:00:00",
+        "date_event": "2026-12-05",
+        "time_event": "15:00:00",
+        "home": {
+          "source_native_id": "133612",
+          "name": "Manchester United"
+        },
+        "away": {
+          "source_native_id": "133625",
+          "name": "Coventry City"
+        },
+        "home_score": null,
+        "away_score": null,
+        "status": "NS",
+        "request_role": "UPCOMING",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      },
+      {
+        "source_native_id": "2494135",
+        "source_native_league_id": "4328",
+        "event_name": "Chelsea vs Liverpool",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "14",
+        "timestamp": "2026-12-05T12:30:00",
+        "date_event": "2026-12-05",
+        "time_event": "12:30:00",
+        "home": {
+          "source_native_id": "133610",
+          "name": "Chelsea"
+        },
+        "away": {
+          "source_native_id": "133602",
+          "name": "Liverpool"
+        },
+        "home_score": "1",
+        "away_score": "0",
+        "status": "HT",
+        "request_role": "PAST",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      }
+    ]
+  },
+  "governance": {
+    "data_only": true,
+    "source_native_records_preserved": true,
+    "cross_source_synthesis": false,
+    "silent_fuzzy_identity_join": false,
+    "decision_authority": "NONE",
+    "prediction_authority": "NONE",
+    "optimizer_authority": "NONE",
+    "may_override_official_fpl": false,
+    "no_auth_public_source": true,
+    "private_secret_required": false
+  },
+  "authority_ceiling": "SECONDARY",
+  "record_semantics": {
+    "competition": "SECONDARY_PROVIDER_METADATA",
+    "events": "SECONDARY_FIXTURE_EVENT_METADATA_REQUIRES_OFFICIAL_CROSSCHECK"
+  }
+}

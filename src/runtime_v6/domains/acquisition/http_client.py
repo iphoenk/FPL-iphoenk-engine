@@ -24,6 +24,40 @@ _ACCESS_BLOCK_MARKERS = (
 _STREAM_CHUNK_BYTES = 65536
 _ALLOWED_METHODS = {"GET", "POST"}
 
+# Statuses that mean the provider itself rejected the request on durable
+# grounds (an access restriction or a changed/retired endpoint contract),
+# as opposed to a transient transport failure that a retry can resolve.
+# These never trigger a retry within a single fetch, and they are the only
+# classifications that advance the circuit breaker below.
+_ACCESS_RESTRICTED_STATUS = {401, 403}
+_METHOD_REJECTED_STATUS = {405}
+
+# Circuit breaker defaults (overridable per-source via policy keys
+# "circuit_breaker_failure_threshold" / "circuit_breaker_cooldown_seconds").
+# These exist to stop repeatedly hammering a provider endpoint every
+# acquisition cycle once it has durably and repeatedly rejected requests
+# (e.g. an access wall was added, or an API contract changed), while still
+# periodically re-probing in case the provider reverts. The breaker never
+# fabricates a GREEN/AVAILABLE result; an open circuit is reported as its
+# own explicit status so health stays honest.
+_DEFAULT_CIRCUIT_FAILURE_THRESHOLD = 3
+_DEFAULT_CIRCUIT_COOLDOWN_SECONDS = 21600.0  # 6 hours
+
+
+def _classify_hard_rejection(status_code: int) -> str | None:
+    """Return a durable-rejection classification for a status code, or None.
+
+    Unlike generic 4xx/5xx handling, this applies even when the source has
+    no declared `auth` block, because a provider can start requiring
+    authentication (401/403) or retire/relocate an endpoint (405) without
+    the source config knowing about it in advance.
+    """
+    if status_code in _ACCESS_RESTRICTED_STATUS:
+        return "ACCESS_RESTRICTED_BY_PROVIDER"
+    if status_code in _METHOD_REJECTED_STATUS:
+        return "ENDPOINT_CONTRACT_CHANGED"
+    return None
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -233,6 +267,12 @@ class AcquisitionClient:
         self.retry_backoff = max(0.0, float(policy.get("retry_backoff_seconds") or 0.0))
         self.request_workers = max(1, int(policy.get("request_workers") or 4))
         self.conditional_revalidation = bool(policy.get("conditional_revalidation", True))
+        self.circuit_breaker_failure_threshold = max(
+            1, int(policy.get("circuit_breaker_failure_threshold") or _DEFAULT_CIRCUIT_FAILURE_THRESHOLD)
+        )
+        self.circuit_breaker_cooldown_seconds = max(
+            0.0, float(policy.get("circuit_breaker_cooldown_seconds") or _DEFAULT_CIRCUIT_COOLDOWN_SECONDS)
+        )
         self._local = threading.local()
 
     def _session(self) -> requests.Session:
@@ -243,6 +283,63 @@ class AcquisitionClient:
         return session
 
     def fetch(
+        self,
+        source: dict[str, Any],
+        request_cfg: dict[str, Any],
+        *,
+        previous: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Fetch a single source request, honoring the per-request circuit breaker.
+
+        Breaker state rides on the already-established ``previous`` result
+        carry-forward (the same mechanism used for etag/last_modified reuse)
+        rather than new persistent storage: each result records
+        ``circuit_consecutive_failures`` and ``circuit_classification`` so the
+        next cycle's ``previous`` can decide whether to open the circuit.
+        """
+        prev = previous or {}
+        failures = int(prev.get("circuit_consecutive_failures") or 0)
+        if failures >= self.circuit_breaker_failure_threshold:
+            opened_classification = prev.get("circuit_classification")
+            last_checked_raw = str(prev.get("checked_at") or "")
+            elapsed_since_last = None
+            if last_checked_raw:
+                try:
+                    last_checked = datetime.fromisoformat(last_checked_raw.replace("Z", "+00:00"))
+                    elapsed_since_last = (datetime.now(timezone.utc) - last_checked).total_seconds()
+                except ValueError:
+                    elapsed_since_last = None
+            if elapsed_since_last is None or elapsed_since_last < self.circuit_breaker_cooldown_seconds:
+                return {
+                    "request_id": request_cfg["id"],
+                    "status": "CIRCUIT_OPEN",
+                    "health": "RED" if source.get("critical") else "AMBER",
+                    "url": str(request_cfg["url"]),
+                    "checked_at": utc_now(),
+                    "error": f"circuit_open_after_{failures}_consecutive_{opened_classification}",
+                    "content_changed": False,
+                    "attempt_count": 0,
+                    "validation_classification": "CIRCUIT_OPEN_PROVIDER_DEGRADED",
+                    "circuit_consecutive_failures": failures,
+                    "circuit_classification": opened_classification,
+                    "circuit_opened": True,
+                }
+            # Cooldown elapsed: fall through and re-probe for real. Counter is
+            # preserved below so a renewed failure keeps the breaker open
+            # instead of resetting the clock to zero.
+
+        result = self._fetch_inner(source, request_cfg, previous=previous)
+        hard_rejection = _classify_hard_rejection(int(result.get("http_status") or 0)) if result.get("http_status") else None
+        if result.get("validation_classification") in {"ACCESS_RESTRICTED_BY_PROVIDER", "ENDPOINT_CONTRACT_CHANGED"} or hard_rejection:
+            classification = result.get("validation_classification") or hard_rejection
+            result["circuit_consecutive_failures"] = failures + 1
+            result["circuit_classification"] = classification
+        else:
+            result["circuit_consecutive_failures"] = 0
+            result["circuit_classification"] = None
+        return result
+
+    def _fetch_inner(
         self,
         source: dict[str, Any],
         request_cfg: dict[str, Any],
@@ -417,6 +514,19 @@ class AcquisitionClient:
         health = "GREEN" if status == "AVAILABLE" else ("RED" if source.get("critical") else "AMBER")
         validation_error = None
         validation_classification = "TRANSPORT_OK" if status == "AVAILABLE" else "TRANSPORT_FAILURE"
+        # A provider can start requiring authentication, or retire/relocate an
+        # endpoint, without the source config declaring `auth` in advance
+        # (e.g. a previously public API that now returns 401/403, or a POST
+        # endpoint that now returns 405 because the provider changed its
+        # contract). Classify these precisely instead of as a generic
+        # transport failure so they read as a durable provider-side rejection
+        # and feed the circuit breaker in `fetch()`; this never retries the
+        # request and never bypasses the restriction.
+        if status != "AVAILABLE":
+            hard_rejection_classification = _classify_hard_rejection(response.status_code)
+            if hard_rejection_classification is not None:
+                validation_error = f"http_{response.status_code}_{hard_rejection_classification.lower()}"
+                validation_classification = hard_rejection_classification
         # TheSportsDB reports maintenance as HTTP 403, not an authentication challenge.
         # Keep the failed attempt non-GREEN; distinguish provider outage from token errors.
         if (

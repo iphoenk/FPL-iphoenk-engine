@@ -49,7 +49,7 @@ from src.engines.v12_monte_carlo import (  # noqa: E402
 from src.engines.v12_monte_carlo_acceptance import build_acceptance_fixture  # noqa: E402
 
 
-SEEDS = [14092026, 14092027, 14092028, 14092029, 14092030]
+SEEDS = list(range(14092026, 14092026 + 20))  # 20 seeds for stronger evidence
 
 ADAPTIVE_CFG = load_adaptive_mc_config()
 TIER_NAMES = ["MC-LITE", "MC-STANDARD", "MC-DEEP", "MC-LEGACY"]

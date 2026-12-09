@@ -161,51 +161,67 @@ adaptive tier below now carries its own schedule in
 | MC-DEEP | 50,000 | 12,500 / 25,000 / 50,000 |
 | MC-LEGACY | 500,000 | unchanged (canonical default) |
 
-### 5.3 Multi-seed shadow execution (5 independent seeds)
+### 5.3 Multi-seed shadow execution (20 independent seeds)
 
-Ran `tools/baratayuda_v12r_shadow_execution.py` across 5 seeds
-(`14092026`–`14092030`), same bounded benchmark fixture
+Ran `tools/baratayuda_v12r_shadow_execution.py` across 20 seeds
+(`14092026`–`14092045`), same bounded benchmark fixture
 (`build_acceptance_fixture()`), same route (`R1` vs `HOLD`), legacy
 MC-LEGACY (500k, canonical) run once per seed as that seed's own baseline.
 Raw per-seed and aggregate data:
 `docs/baratayuda/v12r-shadow-execution-multiseed-20261210.json`.
+(An initial 5-seed pass was run first and showed the same ranking; it was
+superseded by this 20-seed run and is not reported separately.)
 
-| tier | n seeds | mean(Δmean vs legacy) | stdev | min | max | convergence statuses seen |
+| tier | n seeds | mean(Δmean vs legacy) | stdev | min | max | PASS rate |
 |---|---:|---:|---:|---:|---:|---|
-| MC-LITE | 5 | +0.0096 | 0.0546 | −0.0416 | +0.1143 | INSUFFICIENT_STABILITY (4/5), PASS (1/5) |
-| MC-STANDARD | 5 | +0.0452 | 0.0463 | −0.0023 | +0.1323 | PASS (4/5), INSUFFICIENT_STABILITY (1/5) |
-| MC-DEEP | 5 | −0.0127 | 0.0141 | −0.0288 | +0.0092 | PASS (5/5) |
-| MC-LEGACY | 5 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | PASS (5/5) |
+| MC-LITE | 20 | −0.0022 | 0.0882 | −0.1845 | +0.1446 | 4/20 (20%) |
+| MC-STANDARD | 20 | +0.0130 | 0.0452 | −0.0816 | +0.1323 | 14/20 (70%) |
+| MC-DEEP | 20 | −0.0039 | 0.0164 | −0.0314 | +0.0257 | **20/20 (100%)** |
+| MC-LEGACY | 20 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 20/20 (100%) |
 
-Wall time (first seed, representative): MC-LITE 0.064s, MC-STANDARD 0.073s
-(~22x faster than legacy), MC-DEEP 0.265s (~6x faster), MC-LEGACY 1.63–1.94s.
+Wall time (representative, one seed): MC-LITE ~0.04s, MC-STANDARD ~0.07–0.08s
+(~25–30x faster than legacy), MC-DEEP ~0.27–0.31s (~6–8x faster), MC-LEGACY
+~1.6–2.1s.
 
-**Measured, honest findings:**
+**Measured, honest findings (20 seeds > the earlier 5-seed pass, same
+ranking, now with real convergence-rate statistics):**
 
-- **MC-DEEP (50k paths) is the strongest candidate so far**: converges
-  (PASS) on all 5 seeds, with a small and fairly tight bias vs legacy
-  (mean −0.013, stdev 0.014) at ~6–9x the speed.
-- **MC-STANDARD (10k paths) is borderline**: converges on 4/5 seeds but
-  not all, with a larger and more variable bias (mean +0.045, stdev 0.046,
-  one seed as high as +0.132) despite the large (~20–35x) speedup.
-- **MC-LITE (1k paths) is not yet reliable**: fails to converge
-  (`INSUFFICIENT_STABILITY`) on 4 of 5 seeds, with the widest spread
-  (stdev 0.055, range −0.042 to +0.114). At this path count the
-  convergence check is doing its job — it is correctly flagging that 1,000
-  paths is often not enough for this fixture, rather than silently
-  reporting PASS.
-- This is still only one bounded synthetic fixture and 5 seeds — enough to
-  show the convergence-checkpoint fix works and to rank the tiers
-  provisionally, but BARATAYUDA 13.3's "do not evaluate decision quality
-  from one [outcome]" caution still applies at this sample size. More
-  seeds and, ideally, a real historical factual snapshot should be run
-  before Phase 18 Step 3 (controlled activation).
+- **MC-DEEP (50k paths) converges every time** (20/20 PASS) with a small,
+  tight bias vs the 500k legacy benchmark (mean −0.004, stdev 0.016,
+  worst-case seed only −0.031/+0.026) at ~6–8x the speed. This is the one
+  tier whose evidence, on this fixture, would support moving toward Phase
+  18 Step 3 (controlled activation) — not because it is "done," but
+  because it is the only tier with a consistent, repeatable PASS.
+- **MC-STANDARD (10k paths) converges most of the time but not reliably**
+  (14/20 = 70% PASS), with a wider, less centered spread (mean +0.013,
+  stdev 0.045, one seed as high as +0.132). At ~25–30x the speed of
+  legacy it is tempting, but a 30% non-convergence rate on a bounded
+  fixture is not something to activate without more work (e.g. a higher
+  path floor, or only using it when `mc_invocation_policy` already signals
+  a wide decision margin).
+- **MC-LITE (1k paths) does not converge reliably** (4/20 = 20% PASS) and
+  has the widest spread of any tier (stdev 0.088, range −0.18 to +0.14,
+  larger in magnitude than some of the actual decision deltas it would be
+  used to evaluate). It should not be used for decisions as currently
+  configured. The convergence check is doing exactly what it should here —
+  it is correctly refusing to call this converged 80% of the time, rather
+  than silently reporting PASS.
+- This remains one bounded synthetic fixture (20 seeds does not substitute
+  for a second, independently-built fixture or real historical factual
+  snapshots). BARATAYUDA 13.3's caution against evaluating decision
+  quality from a single outcome is addressed at the seed level here, but
+  not yet at the fixture level.
 
-**Conclusion of this shadow-execution pass:** MC-DEEP looks production-
-promising; MC-STANDARD needs more evidence or a higher path floor;
-MC-LITE should not be used as currently configured. `V12R_ADAPTIVE_MONTE_CARLO`
-stays `false` in production — this PR adds and validates the capability,
-it does not activate it.
+**Conclusion of this shadow-execution pass:** MC-DEEP has real, repeatable
+evidence supporting it as production-worthy on this fixture. MC-STANDARD
+and MC-LITE do not yet have evidence supporting activation — MC-STANDARD
+needs either more seeds/a different path floor or a policy restriction to
+low-stakes decisions, and MC-LITE should not be enabled at its current
+path count. `V12R_ADAPTIVE_MONTE_CARLO` stays `false` in production; this
+PR adds and validates the capability, it does not activate it. Turning it
+on, even for MC-DEEP alone, is a production-activation decision the owner
+should make explicitly (BARATAYUDA Phase 18 Step 3), not something this
+PR does unilaterally.
 
 ### 4.2.3 Not yet mapped
 

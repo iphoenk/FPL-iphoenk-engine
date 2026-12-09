@@ -126,58 +126,86 @@ target for Phase 6 (Adaptive Monte Carlo) and Phase 17.5 (QA modernization):
 the QA schema needs additional valid `execution_state`/path-count
 combinations, not a bypass of the gate.
 
-## 5. Phase 18 Step 2 — Shadow execution (single-fixture, single-seed)
+## 5. Phase 18 Step 2 — Shadow execution (multi-seed, with tier-specific convergence checkpoints)
 
-Ran `tools/baratayuda_v12r_shadow_execution.py`: the unchanged
-`run_correlated_monte_carlo` engine against the same bounded benchmark
-dataset (`build_acceptance_fixture()`, the existing >=500k acceptance
-fixture) at each adaptive tier and at the legacy canonical 500k setting,
-same seed (`14092026`), same route (`R1` vs `HOLD`). Raw output:
-`docs/baratayuda/v12r-shadow-execution-20261210.json`.
+### 5.1 First pass (single seed) found a tooling gap, not just a data gap
 
-| tier | paths | wall (s) | state | convergence | mean Δ vs HOLD | Δ vs legacy | P(route>HOLD) | ΔP vs legacy |
-|---|---:|---:|---|---|---:|---:|---:|---:|
-| MC-LITE | 1,000 | 0.070 | PARTIAL | INSUFFICIENT_CHECKPOINTS | 0.637 | −0.042 | 0.506 | −0.011 |
-| MC-STANDARD | 10,000 | 0.076 | PARTIAL | INSUFFICIENT_CHECKPOINTS | 0.715 | +0.037 | 0.521 | +0.004 |
-| MC-DEEP | 50,000 | 0.299 | PARTIAL | INSUFFICIENT_CHECKPOINTS | 0.688 | +0.009 | 0.517 | 0.000 |
-| MC-LEGACY | 500,000 | 2.634 | EXECUTED | PASS | 0.679 | — | 0.517 | — |
+The first run (single seed `14092026`) showed every adaptive tier reporting
+convergence status `INSUFFICIENT_CHECKPOINTS` rather than a real verdict.
+Root cause (confirmed by reading `run_correlated_monte_carlo`): the
+checkpoint list used for the convergence diagnostic is
+`[c for c in canonical_cfg["checkpoints"] (50k/100k/250k/500k) if c <= actual_paths]`,
+plus `actual_paths` itself. For `actual_paths` below 50,000 (MC-LITE,
+MC-STANDARD) this yields exactly one checkpoint — and `_convergence`
+requires at least two to assess stability — so `INSUFFICIENT_CHECKPOINTS`
+was guaranteed by construction, independent of how good the tier actually
+is. This was a real gap, not a data/seed problem, so it was fixed first
+(see 5.2) rather than worked around in the shadow-execution script.
 
-**Measured, honest observations:**
+### 5.2 Fix: optional `checkpoint_schedule` override (additive, opt-in)
 
-- Runtime: MC-STANDARD is ~35x faster than MC-LEGACY on this fixture;
-  MC-DEEP is ~9x faster. This is the real speedup BARATAYUDA's performance
-  targets (Phase 12/16) are after, on this one bounded dataset.
-- Decision-relevant output: MC-DEEP's `P(route>HOLD)` matches MC-LEGACY to
-  4 decimal places on this seed, and its mean-delta is within +0.009 of
-  legacy. MC-STANDARD is close but noisier (+0.037 mean delta). MC-LITE
-  shows the largest deviation (−0.042 mean delta, −0.011 on
-  `P(route>HOLD)`), consistent with running far fewer paths.
-- **Open gap, not yet resolved**: the existing convergence diagnostic
-  (`_convergence`) evaluates stability only across the canonical
-  checkpoint schedule (50k/100k/250k/500k paths). None of the adaptive
-  tiers reach two of those checkpoints, so every adaptive-tier run reports
-  `INSUFFICIENT_CHECKPOINTS` rather than a real PASS/FAIL — i.e. **the
-  adaptive tiers currently have no calibrated convergence/decision-quality
-  acceptance test of their own**, only this ad hoc single-seed comparison
-  against legacy. BARATAYUDA 10.2 explicitly requires "Validate through
-  convergence and decision-quality tests" before treating these iteration
-  counts as more than starting configurations — that validation does not
-  exist yet.
-- **Single sample, not a validated benchmark**: this is one fixture, one
-  seed, one route comparison. BARATAYUDA 13.3 warns against evaluating
-  decision quality from one outcome; the same caution applies here. Before
-  Phase 18 Step 3 (controlled activation), this should be repeated across
-  multiple seeds and, ideally, real historical factual snapshots, with a
-  tier-appropriate checkpoint schedule added to `_convergence` (or an
-  equivalent) so adaptive-tier runs get a genuine PASS/FAIL rather than
-  `INSUFFICIENT_CHECKPOINTS` by construction.
+Added `checkpoint_schedule: Sequence[int] | None = None` to
+`run_correlated_monte_carlo` and `run_package_monte_carlo`. When omitted
+(every pre-existing caller, and the MC-LEGACY tier), behavior is
+byte-for-byte unchanged — verified by a new regression test
+(`test_68_checkpoint_schedule_none_preserves_canonical_default_checkpoints`)
+asserting the exact legacy checkpoint derivation still fires. When
+supplied, it overrides the checkpoint list used only for that call. Each
+adaptive tier below now carries its own schedule in
+`config/intelligence/v12r_adaptive_monte_carlo.json`:
 
-**Conclusion of this shadow-execution pass:** adaptive Monte Carlo shows a
-real, large runtime win and directionally-reasonable agreement with the
-canonical benchmark at MC-DEEP/MC-STANDARD on this one fixture, but is not
-yet validated well enough to recommend turning
-`V12R_ADAPTIVE_MONTE_CARLO` on in production. The feature flag stays
-`false`.
+| tier | actual_paths | checkpoints |
+|---|---:|---|
+| MC-LITE | 1,000 | 250 / 500 / 1,000 |
+| MC-STANDARD | 10,000 | 2,500 / 5,000 / 10,000 |
+| MC-DEEP | 50,000 | 12,500 / 25,000 / 50,000 |
+| MC-LEGACY | 500,000 | unchanged (canonical default) |
+
+### 5.3 Multi-seed shadow execution (5 independent seeds)
+
+Ran `tools/baratayuda_v12r_shadow_execution.py` across 5 seeds
+(`14092026`–`14092030`), same bounded benchmark fixture
+(`build_acceptance_fixture()`), same route (`R1` vs `HOLD`), legacy
+MC-LEGACY (500k, canonical) run once per seed as that seed's own baseline.
+Raw per-seed and aggregate data:
+`docs/baratayuda/v12r-shadow-execution-multiseed-20261210.json`.
+
+| tier | n seeds | mean(Δmean vs legacy) | stdev | min | max | convergence statuses seen |
+|---|---:|---:|---:|---:|---:|---|
+| MC-LITE | 5 | +0.0096 | 0.0546 | −0.0416 | +0.1143 | INSUFFICIENT_STABILITY (4/5), PASS (1/5) |
+| MC-STANDARD | 5 | +0.0452 | 0.0463 | −0.0023 | +0.1323 | PASS (4/5), INSUFFICIENT_STABILITY (1/5) |
+| MC-DEEP | 5 | −0.0127 | 0.0141 | −0.0288 | +0.0092 | PASS (5/5) |
+| MC-LEGACY | 5 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | PASS (5/5) |
+
+Wall time (first seed, representative): MC-LITE 0.064s, MC-STANDARD 0.073s
+(~22x faster than legacy), MC-DEEP 0.265s (~6x faster), MC-LEGACY 1.63–1.94s.
+
+**Measured, honest findings:**
+
+- **MC-DEEP (50k paths) is the strongest candidate so far**: converges
+  (PASS) on all 5 seeds, with a small and fairly tight bias vs legacy
+  (mean −0.013, stdev 0.014) at ~6–9x the speed.
+- **MC-STANDARD (10k paths) is borderline**: converges on 4/5 seeds but
+  not all, with a larger and more variable bias (mean +0.045, stdev 0.046,
+  one seed as high as +0.132) despite the large (~20–35x) speedup.
+- **MC-LITE (1k paths) is not yet reliable**: fails to converge
+  (`INSUFFICIENT_STABILITY`) on 4 of 5 seeds, with the widest spread
+  (stdev 0.055, range −0.042 to +0.114). At this path count the
+  convergence check is doing its job — it is correctly flagging that 1,000
+  paths is often not enough for this fixture, rather than silently
+  reporting PASS.
+- This is still only one bounded synthetic fixture and 5 seeds — enough to
+  show the convergence-checkpoint fix works and to rank the tiers
+  provisionally, but BARATAYUDA 13.3's "do not evaluate decision quality
+  from one [outcome]" caution still applies at this sample size. More
+  seeds and, ideally, a real historical factual snapshot should be run
+  before Phase 18 Step 3 (controlled activation).
+
+**Conclusion of this shadow-execution pass:** MC-DEEP looks production-
+promising; MC-STANDARD needs more evidence or a higher path floor;
+MC-LITE should not be used as currently configured. `V12R_ADAPTIVE_MONTE_CARLO`
+stays `false` in production — this PR adds and validates the capability,
+it does not activate it.
 
 ### 4.2.3 Not yet mapped
 

@@ -1117,3 +1117,50 @@ def test_66_adaptive_lite_tier_run_is_reported_as_partial_not_a_new_state():
     assert result["execution_state"] == "PARTIAL"
     assert result["canonical_pass"] is False
     assert result["degradation_reason"] == "ACTUAL_PATHS_LT_CANONICAL_MINIMUM"
+
+
+def test_67_adaptive_tier_checkpoints_reach_two_points_and_get_real_verdict():
+    """BARATAYUDA 10.2: adaptive tiers must get a genuine convergence
+    verdict, not INSUFFICIENT_CHECKPOINTS by construction. checkpoint_schedule
+    is opt-in (None by default), so this does not touch canonical behavior."""
+    projections, _ = _fixture()
+    tier = resolve_adaptive_mc_tier("MC_OPTIONAL")  # MC-STANDARD, 10_000 paths
+    assert tier["checkpoints"] == [2500, 5000, 10000]
+    result = run_correlated_monte_carlo(
+        projections,
+        _routes(),
+        actual_paths=tier["actual_paths"],
+        seed=1,
+        input_snapshot_id="TEST:ADAPTIVE_CHECKPOINTS",
+        canonical=tier["canonical"],
+        horizons=(1,),
+        selected_route_id="R1",
+        generated_at="2026-09-20T01:09:04Z",
+        factual_snapshot_timestamps={"fixture": "2026-09-20T01:09:04Z"},
+        checkpoint_schedule=tier["checkpoints"],
+    )
+    assert result["convergence_evidence"]["status"] in {"PASS", "INSUFFICIENT_STABILITY"}
+    assert result["convergence_evidence"]["status"] != "INSUFFICIENT_CHECKPOINTS"
+    assert [row["paths"] for row in result["convergence_evidence"]["checkpoints"]] == [2500, 5000, 10000]
+
+
+def test_68_checkpoint_schedule_none_preserves_canonical_default_checkpoints():
+    """Regression guard: omitting checkpoint_schedule (every pre-existing
+    caller) must reproduce the original default-checkpoint-derivation path
+    exactly, including for a canonical-minimum-adjacent path count."""
+    projections, _ = _fixture()
+    result = run_correlated_monte_carlo(
+        projections,
+        _routes(),
+        actual_paths=60_000,
+        seed=424242,
+        input_snapshot_id="P1_4_DIAGNOSTIC_V1",
+        canonical=False,
+        horizons=(1,),
+        selected_route_id="R1",
+        generated_at="2026-09-20T01:09:04Z",
+        factual_snapshot_timestamps={"fixture": "2026-09-20T01:09:04Z"},
+    )
+    # Unchanged legacy derivation: only the 50_000 canonical checkpoint is
+    # <=60_000, plus actual_paths itself appended.
+    assert [row["paths"] for row in result["convergence_evidence"]["checkpoints"]] == [50_000, 60_000]

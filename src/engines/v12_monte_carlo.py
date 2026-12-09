@@ -3166,11 +3166,15 @@ def resolve_adaptive_mc_tier(
     mapping = dict(cfg.get("invocation_policy_to_tier") or {})
     tier_name = str(mapping.get(invocation_status, "MC-LEGACY"))
     tier = dict(tiers.get(tier_name) or tiers.get("MC-LEGACY") or {})
+    checkpoints = tier.get("checkpoints")
     return {
         "adaptive_enabled": bool(cfg.get("enabled")),
         "tier": tier_name,
         "actual_paths": _i(tier.get("actual_paths"), 500_000),
         "canonical": bool(tier.get("canonical", True)),
+        "checkpoints": (
+            [int(x) for x in checkpoints] if isinstance(checkpoints, (list, tuple)) else None
+        ),
     }
 
 
@@ -3187,7 +3191,14 @@ def run_correlated_monte_carlo(
     selected_route_id: str | None = None,
     factual_snapshot_timestamps: Mapping[str, Any] | None = None,
     factual_artifact_fingerprints: Mapping[str, str] | None = None,
+    checkpoint_schedule: Sequence[int] | None = None,
 ) -> dict[str, Any]:
+    """`checkpoint_schedule` (BARATAYUDA V12-R Phase 6 addition): optional
+    override for the convergence checkpoint list, used only by the
+    adaptive-tier path (see resolve_adaptive_mc_tier). When None (the
+    default, and the only value any pre-existing caller ever passes), the
+    canonical checkpoint derivation below is completely unchanged -- this
+    parameter cannot alter canonical MC500K evidence."""
     cfg = load_config()
     validate_methodology_weights(CANONICAL_WEIGHTS, authority=CANONICAL_AUTHORITY)
     canonical_cfg = dict(cfg.get("canonical") or {})
@@ -3387,9 +3398,10 @@ def run_correlated_monte_carlo(
                     np.mean(winners == index)
                 )
 
-        checkpoints = [
-            int(x)
-            for x in (
+        checkpoint_source = (
+            checkpoint_schedule
+            if checkpoint_schedule is not None
+            else (
                 canonical_cfg.get("checkpoints")
                 or [
                     50_000,
@@ -3398,8 +3410,8 @@ def run_correlated_monte_carlo(
                     500_000,
                 ]
             )
-            if int(x) <= actual_paths
-        ]
+        )
+        checkpoints = [int(x) for x in checkpoint_source if int(x) <= actual_paths]
         if actual_paths not in checkpoints:
             checkpoints.append(actual_paths)
         checkpoints = sorted(set(checkpoints))
@@ -3587,6 +3599,7 @@ def run_package_monte_carlo(
     selected_route_id: str | None = None,
     canonical: bool = True,
     generated_at: str | None = None,
+    checkpoint_schedule: Sequence[int] | None = None,
 ) -> dict[str, Any]:
     definitions = package_route_definitions(package_utility, route_ids=route_ids)
     rental_ids = {
@@ -3611,6 +3624,7 @@ def run_package_monte_carlo(
             or "HOLD"
         ),
         generated_at=generated_at,
+        checkpoint_schedule=checkpoint_schedule,
     )
     out["package_integration"] = {
         "p1_2_owner": "V12_PACKAGE_UTILITY",

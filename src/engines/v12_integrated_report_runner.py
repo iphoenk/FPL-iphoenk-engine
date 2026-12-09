@@ -937,6 +937,7 @@ def _run_or_skip_package_monte_carlo(
         selected_route_id=selected_route_id,
         canonical=tier["canonical"],
         generated_at=generated_at,
+        checkpoint_schedule=tier.get("checkpoints"),
     )
 
 

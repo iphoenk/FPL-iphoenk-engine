@@ -1,0 +1,58 @@
+[
+  {
+    "tier": "MC-LITE",
+    "actual_paths": 1000,
+    "canonical": false,
+    "wall_seconds": 0.0704,
+    "execution_state": "PARTIAL",
+    "canonical_pass": false,
+    "degradation_reason": "ACTUAL_PATHS_LT_CANONICAL_MINIMUM",
+    "convergence_status": "INSUFFICIENT_CHECKPOINTS",
+    "mean_difference_vs_hold": 0.6369999999999973,
+    "p_route_gt_hold": 0.506,
+    "mean_delta_vs_legacy": -0.0416,
+    "p_route_gt_hold_delta_vs_legacy": -0.011
+  },
+  {
+    "tier": "MC-STANDARD",
+    "actual_paths": 10000,
+    "canonical": false,
+    "wall_seconds": 0.076,
+    "execution_state": "PARTIAL",
+    "canonical_pass": false,
+    "degradation_reason": "ACTUAL_PATHS_LT_CANONICAL_MINIMUM",
+    "convergence_status": "INSUFFICIENT_CHECKPOINTS",
+    "mean_difference_vs_hold": 0.7152999999999975,
+    "p_route_gt_hold": 0.5212,
+    "mean_delta_vs_legacy": 0.0367,
+    "p_route_gt_hold_delta_vs_legacy": 0.0042
+  },
+  {
+    "tier": "MC-DEEP",
+    "actual_paths": 50000,
+    "canonical": false,
+    "wall_seconds": 0.2988,
+    "execution_state": "PARTIAL",
+    "canonical_pass": false,
+    "degradation_reason": "ACTUAL_PATHS_LT_CANONICAL_MINIMUM",
+    "convergence_status": "INSUFFICIENT_CHECKPOINTS",
+    "mean_difference_vs_hold": 0.6878599999999974,
+    "p_route_gt_hold": 0.51702,
+    "mean_delta_vs_legacy": 0.0092,
+    "p_route_gt_hold_delta_vs_legacy": 0.0
+  },
+  {
+    "tier": "MC-LEGACY",
+    "actual_paths": 500000,
+    "canonical": true,
+    "wall_seconds": 2.6338,
+    "execution_state": "EXECUTED",
+    "canonical_pass": true,
+    "degradation_reason": null,
+    "convergence_status": "PASS",
+    "mean_difference_vs_hold": 0.6786479999999975,
+    "p_route_gt_hold": 0.51697,
+    "mean_delta_vs_legacy": 0.0,
+    "p_route_gt_hold_delta_vs_legacy": 0.0
+  }
+]

@@ -1047,3 +1047,73 @@ def test_mc_projection_fingerprint_ignores_noncomputational_scenario_provenance(
     state0 = scenario["players"][0]["xmins"]["xmins_distribution"]["states"][0]
     state0["minutes_mean"] = float(state0["minutes_mean"]) + 1.0
     assert _mc_projection_fingerprint(official) != _mc_projection_fingerprint(scenario)
+
+
+# --- BARATAYUDA V12-R Phase 6: Adaptive Monte Carlo tier resolver (additive) ---
+
+from src.engines.v12_monte_carlo import (
+    ADAPTIVE_MC_CONTRACT,
+    load_adaptive_mc_config,
+    resolve_adaptive_mc_tier,
+)
+
+
+def test_60_adaptive_config_loads_with_expected_contract():
+    cfg = load_adaptive_mc_config()
+    assert cfg["contract"] == ADAPTIVE_MC_CONTRACT
+    assert cfg["enabled"] is False, "adaptive MC must default OFF (BARATAYUDA 10.1)"
+
+
+def test_61_adaptive_tier_maps_mc_not_required_to_mc_off():
+    tier = resolve_adaptive_mc_tier("MC_NOT_REQUIRED")
+    assert tier["tier"] == "MC-OFF"
+    assert tier["actual_paths"] == 0
+    assert tier["canonical"] is False
+
+
+def test_62_adaptive_tier_maps_mc_optional_to_standard():
+    tier = resolve_adaptive_mc_tier("MC_OPTIONAL")
+    assert tier["tier"] == "MC-STANDARD"
+    assert 0 < tier["actual_paths"] < 500_000
+    assert tier["canonical"] is False
+
+
+def test_63_adaptive_tier_maps_mc_required_to_legacy_canonical():
+    tier = resolve_adaptive_mc_tier("MC_REQUIRED")
+    assert tier["tier"] == "MC-LEGACY"
+    assert tier["actual_paths"] == 500_000
+    assert tier["canonical"] is True
+
+
+def test_64_adaptive_tier_unknown_status_falls_back_to_legacy_canonical():
+    tier = resolve_adaptive_mc_tier("SOME_UNEXPECTED_STATUS")
+    assert tier["tier"] == "MC-LEGACY"
+    assert tier["canonical"] is True
+
+
+def test_65_adaptive_tier_reports_enabled_flag_from_config():
+    tier = resolve_adaptive_mc_tier("MC_REQUIRED")
+    assert tier["adaptive_enabled"] is False
+
+
+def test_66_adaptive_lite_tier_run_is_reported_as_partial_not_a_new_state():
+    """Confirms Phase 6 is additive: running fewer than the canonical minimum
+    paths through the UNCHANGED run_correlated_monte_carlo surfaces via the
+    existing execution_state/degradation_reason contract, not a new one."""
+    projections, _ = _fixture()
+    tier = resolve_adaptive_mc_tier("MC_OPTIONAL")
+    result = run_correlated_monte_carlo(
+        projections,
+        _routes(),
+        actual_paths=tier["actual_paths"],
+        seed=1,
+        input_snapshot_id="TEST:ADAPTIVE_LITE",
+        canonical=tier["canonical"],
+        horizons=(1,),
+        selected_route_id="R1",
+        generated_at="2026-09-20T01:09:04Z",
+        factual_snapshot_timestamps={"fixture": "2026-09-20T01:09:04Z"},
+    )
+    assert result["execution_state"] == "PARTIAL"
+    assert result["canonical_pass"] is False
+    assert result["degradation_reason"] == "ACTUAL_PATHS_LT_CANONICAL_MINIMUM"

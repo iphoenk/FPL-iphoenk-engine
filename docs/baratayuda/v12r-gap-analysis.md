@@ -6,11 +6,10 @@ Status: PARTIAL.
 - 4.2 Dependency mapping: PARTIAL — Monte Carlo coupling mapped from source
   (below); full execution-dependency graph (QA gates, report schemas,
   scheduler dependencies) not yet complete.
-- 4.3 Baseline measurement: NOT DONE. Runtime, CPU, memory, cache-hit-rate
-  and failure-rate figures require instrumenting and running the live
-  pipeline (or reading real CI run telemetry), which has not happened in
-  this pass. No numbers are invented here; this section is intentionally
-  left empty rather than filled with placeholders.
+- 4.3 Baseline measurement: PARTIAL — real CI wall-clock telemetry pulled
+  via `gh api` (section 6 below). CPU/memory/cache-hit-rate are NOT
+  captured (GitHub-hosted runners don't expose that without extra
+  instrumentation this pass didn't add); those remain NOT DONE.
 - 4.4 Full module-by-module gap table: NOT DONE — depends on 4.2/4.3.
 
 ## 1. Scope of this pass
@@ -231,3 +230,38 @@ Full fan-out into `v12_formation_monte_carlo.py` (46 refs),
 not traced in this pass. Scheduled-task/workflow-level dependency on MC
 (whether any of the 21 GitHub Actions workflows assume MC output) is also
 not yet checked.
+
+## 6. Phase 0.3 — Baseline measurement (real CI telemetry, not a live run)
+
+Pulled via `gh api repos/iphoenk/FPL-iphoenk-engine/actions/workflows/363126796/runs`
+(workflow "V12 integrated report runner", 100 most recent successful runs).
+These are real GitHub Actions wall-clock durations (`run_started_at` to
+`updated_at`), i.e. full CI job time including checkout/env setup, not an
+isolated measurement of pipeline compute alone — labelled as such, not
+presented as more precise than it is.
+
+| mode | n runs | min | p50 | p95 | max |
+|---|---:|---:|---:|---:|---:|
+| DEEP | 34 | 171s | 349s | 397s | 407s |
+| PRICE | 10 | 93s | 106s | 137s | 137s |
+| MATCH | 3 | 45s | 48s | 52s | 52s |
+
+This is the real baseline the BARATAYUDA Phase 12 performance targets
+("at least 50% reduction in routine execution runtime... zero mandatory
+Monte Carlo iterations for routine monitoring") would be measured against
+once/if `V12R_ADAPTIVE_MONTE_CARLO` is ever turned on for DEEP: a DEEP
+occurrence today takes ~5.8 minutes at p50 (171s-407s range across 34
+real occurrences), of which the shadow-execution numbers in section 5.3
+suggest the Monte Carlo stage itself is a meaningful fraction (legacy
+MC500K alone took 1.6-2.1s on the small synthetic acceptance fixture in
+section 5, which is far smaller than the real OUR15/full-universe
+package the live DEEP pipeline actually simulates — so the real MC500K
+share of the real ~349s p50 cannot be read off from the fixture numbers;
+it would need to be measured directly, e.g. via `V12_STAGE_PROFILE_DIR`
+profiling already present in `_stage_profile_path()`/`_PROFILED_STAGE_NAMES`
+in `v12_integrated_report_runner.py`, which this pass did not invoke).
+
+Not measured in this pass: CPU/memory utilization (not exposed by
+standard GitHub-hosted runners without extra instrumentation), cache hit
+rate, data completeness, and report size — these remain genuinely NOT
+DONE, not filled with placeholders.

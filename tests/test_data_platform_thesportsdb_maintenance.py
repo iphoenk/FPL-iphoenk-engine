@@ -37,7 +37,14 @@ def test_thesportsdb_free_api_maintenance_is_explicit_and_still_degraded(monkeyp
     assert result["error"] == "provider_free_api_temporarily_disabled"
 
 
-def test_other_provider_403_remains_transport_failure_not_maintenance(monkeypatch) -> None:
+def test_other_provider_403_is_access_restricted_not_maintenance(monkeypatch) -> None:
+    # A 403 from a provider other than TheSportsDB is not that provider's
+    # known maintenance message, but it is still a durable provider-side
+    # rejection (not a transient transport blip), so it is classified
+    # ACCESS_RESTRICTED_BY_PROVIDER rather than the generic TRANSPORT_FAILURE
+    # bucket. Health stays RED for a critical source either way; only the
+    # classification label is more specific now (see IMP-02 provider-specific
+    # error classification).
     url = "https://example.invalid/fpl"
     response = _response(url, 403, "Free API temporarily disabled while we rebuild the site")
     class Session:
@@ -50,5 +57,5 @@ def test_other_provider_403_remains_transport_failure_not_maintenance(monkeypatc
         {"id": "bootstrap", "url": url, "expect": "json"},
     )
     assert result["health"] == "RED"
-    assert result["validation_classification"] == "TRANSPORT_FAILURE"
-    assert result["error"] == "http_403"
+    assert result["validation_classification"] == "ACCESS_RESTRICTED_BY_PROVIDER"
+    assert result["error"] == "http_403_access_restricted_by_provider"

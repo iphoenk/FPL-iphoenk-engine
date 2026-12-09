@@ -1,9 +1,17 @@
-# BARATAYUDA V12-R — Phase 0.1 Repository Inventory (Initial Pass)
+# BARATAYUDA V12-R — Phase 0 Repository & Production Audit
 
-Status: PARTIAL — repository-structure inventory only. Dependency mapping (4.2),
-baseline measurement (4.3) and the full module-by-module gap table (4.4) are
-NOT YET DONE and must not be read into this document; they require running
-the live pipeline and are out of scope for this pass.
+Status: PARTIAL.
+
+- 4.1 Repository inventory: DONE (static).
+- 4.2 Dependency mapping: PARTIAL — Monte Carlo coupling mapped from source
+  (below); full execution-dependency graph (QA gates, report schemas,
+  scheduler dependencies) not yet complete.
+- 4.3 Baseline measurement: NOT DONE. Runtime, CPU, memory, cache-hit-rate
+  and failure-rate figures require instrumenting and running the live
+  pipeline (or reading real CI run telemetry), which has not happened in
+  this pass. No numbers are invented here; this section is intentionally
+  left empty rather than filled with placeholders.
+- 4.4 Full module-by-module gap table: NOT DONE — depends on 4.2/4.3.
 
 ## 1. Scope of this pass
 
@@ -70,3 +78,59 @@ system this mature, not a single pass.
 Per BARATAYUDA's own Execution Discipline (section 21): work proceeds in
 small, coherent, independently-verifiable batches, with evidence recorded
 for each, rather than claiming phase completion in bulk.
+
+## 4. Phase 0.2 — Monte Carlo dependency mapping (source-level)
+
+46 files under `src/` reference Monte Carlo in some form. The two densest
+are `src/engines/v12_monte_carlo.py` (the model itself, 70 references) and
+`src/engines/v12_integrated_report_runner.py` (the DEEP report pipeline,
+69 references) — i.e. Monte Carlo is not an isolated module, it is wired
+directly into the main report orchestrator.
+
+### 4.2.1 Mandatory coupling found (concrete evidence)
+
+In `src/engines/v12_integrated_report_runner.py`, stage `P1_4_MONTE_CARLO`
+of the DEEP pipeline calls:
+
+```
+run_package_monte_carlo(
+    projections, package_utility,
+    actual_paths=500_000,
+    ...
+    canonical=True,
+    ...
+)
+```
+
+as a pipeline `_stage(..., required=True)` whenever `package_utility and
+material_mc_routes` are present — i.e. the canonical 500,000-path Monte
+Carlo runs unconditionally as part of every DEEP report, hardcoded to the
+full canonical path count. There is no cheaper mode (MC-LITE/STANDARD) in
+this call site today. This is the exact anti-pattern BARATAYUDA section
+10.3 names: *"Do not activate Monte Carlo merely because a report is
+classified as DEEP."*
+
+### 4.2.2 QA gate coupling
+
+`src/runtime_v6/domains/report_plane/report_qa.py` (~line 2528) has a QA
+check: if `proof.get("monte_carlo")` is missing, it fails
+`V12_MONTE_CARLO_STATE_MISSING`. This gate is *not* as rigid as it first
+looks — it does accept `execution_state in {"NOT_RUN", "PARTIAL"}` with a
+stated reason — so the QA contract already has a hook for graceful
+degradation (BARATAYUDA 10.5). But when `execution_state == "EXECUTED"`,
+it additionally hard-requires `actual_paths >= 500000` and a `correlated`
+flag plus several other fields — so today, any report that *does* run MC
+must run the full canonical 500K to pass QA; there is no accepted
+"MC-LITE/STANDARD passed QA" state yet. This is the concrete refactor
+target for Phase 6 (Adaptive Monte Carlo) and Phase 17.5 (QA modernization):
+the QA schema needs additional valid `execution_state`/path-count
+combinations, not a bypass of the gate.
+
+### 4.2.3 Not yet mapped
+
+Full fan-out into `v12_formation_monte_carlo.py` (46 refs),
+`v12_mini_league_overlay.py` (30 refs), `v12_p4_scenario_production.py`
+(16 refs), `lineup_governance.py` (13 refs) and the remaining ~35 files is
+not traced in this pass. Scheduled-task/workflow-level dependency on MC
+(whether any of the 21 GitHub Actions workflows assume MC output) is also
+not yet checked.

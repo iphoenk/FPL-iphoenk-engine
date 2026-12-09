@@ -141,6 +141,62 @@ def test_player_not_applicable_semantics_propagate_to_player_bridge() -> None:
     assert unresolved["applicable"] is True
 
 
+def test_unresolved_no_bridge_source_gets_honest_provider_limitation_classification() -> None:
+    """A source with zero recorded mapping evidence is labelled why it is RED.
+
+    This must never flip identity_health, join_allowed or any count to
+    something healthier — it only adds an explicit, non-fabricated reason so
+    a RED source with no deterministic bridge (e.g. rotowire,
+    premierleague_stats) is distinguishable from one that merely has partial
+    coverage (e.g. understat, fotmob, statmuse), which set their own
+    strategy/identity_health_reason before reaching this fallback and so are
+    left untouched by it.
+    """
+    identity = apply_entity_scope_identity_semantics(
+        _identity_map(),
+        {
+            "official_fpl": ["PLAYER", "TEAM", "FIXTURE"],
+            "statsbomb": ["COMPETITION", "EVENT", "FEED"],
+            "rotowire": ["PLAYER"],
+        },
+    )
+
+    unresolved = identity["entity_bridges"]["player"]["coverage"]["rotowire"]
+    assert unresolved["identity_health"] == "RED"
+    assert unresolved["join_allowed"] is False
+    assert unresolved["gap_classification"] == "PROVIDER_LIMITATION"
+    assert unresolved["absence_classification_status"] == "NOT_PROVEN"
+    assert unresolved["identity_health_reason"] == "NO_DETERMINISTIC_PROVIDER_IDENTIFIER_ESTABLISHED"
+    assert unresolved["bridge_acceptance_contract_reference"] == (
+        "docs/V6_IDENTITY_BRIDGE_ROADMAP.md#acceptance-contract-for-a-new-bridge"
+    )
+
+    # A source already carrying its own partial-coverage evidence (as
+    # understat/fotmob/statmuse do once the REEP crosswalk is merged in)
+    # must not be relabelled by this fallback.
+    partially_mapped = _coverage_row(canonical=3, mapped=1, health="AMBER", deterministic=True)
+    identity_with_partial = apply_entity_scope_identity_semantics(
+        {
+            **_identity_map(),
+            "coverage": {"rotowire": dict(partially_mapped)},
+            "entity_bridges": {
+                "player": {
+                    "canonical_authority": "official_fpl",
+                    "canonical_key": "official_fpl_element_id",
+                    "identity_health": "AMBER",
+                    "canonical_player_count": 3,
+                    "coverage": {"rotowire": dict(partially_mapped)},
+                },
+                "team": {"canonical_team_count": 2, "coverage": {}},
+                "fixture": {"canonical_fixture_count": 4, "coverage": {}},
+            },
+        },
+        {"official_fpl": ["PLAYER", "TEAM", "FIXTURE"], "rotowire": ["PLAYER"]},
+    )
+    partial_row = identity_with_partial["entity_bridges"]["player"]["coverage"]["rotowire"]
+    assert "gap_classification" not in partial_row
+
+
 def test_entity_scopes_are_the_only_applicability_authority() -> None:
     scopes = {"provider": ["TEAM"]}
     player = resolve_entity_scope_applicability("provider", "PLAYER", scopes)

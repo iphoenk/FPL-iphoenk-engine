@@ -1886,3 +1886,95 @@ def test_active_deep_report_binds_hist_and_pstart_before_section_fingerprints():
     assert source.index("    # Bind decision-critical visible sections to the exact producer payload", active) < source.index(
         "    report = materialize_deep_report(", anchor
     )
+
+
+# --- BARATAYUDA V12-R Phase 6/18: adaptive MC wiring at the DEEP call site ---
+
+
+def test_adaptive_mc_default_off_matches_legacy_call_exactly(monkeypatch):
+    captured = {}
+
+    def fake_run_package_monte_carlo(projections, package_utility, **kwargs):
+        captured.update(kwargs)
+        return {"execution_state": "EXECUTED", "actual_paths": kwargs["actual_paths"]}
+
+    monkeypatch.setattr(runner, "load_adaptive_mc_config", lambda: {"enabled": False})
+    monkeypatch.setattr(runner, "run_package_monte_carlo", fake_run_package_monte_carlo)
+
+    result = runner._run_or_skip_package_monte_carlo(
+        projections={},
+        package_utility={},
+        mc_route_ids=["R1"],
+        seed=1,
+        input_snapshot_id="SNAP",
+        selected_route_id="R1",
+        generated_at="2026-09-20T00:00:00Z",
+    )
+
+    assert captured["actual_paths"] == 500_000
+    assert captured["canonical"] is True
+    assert result["execution_state"] == "EXECUTED"
+    assert result["actual_paths"] == 500_000
+
+
+def test_adaptive_mc_enabled_mc_off_tier_skips_simulation_entirely(monkeypatch):
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("run_package_monte_carlo must not be called for MC-OFF tier")
+
+    monkeypatch.setattr(runner, "load_adaptive_mc_config", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        runner, "mc_invocation_policy", lambda package_utility, route_id=None: {"status": "MC_NOT_REQUIRED"}
+    )
+    monkeypatch.setattr(
+        runner,
+        "resolve_adaptive_mc_tier",
+        lambda status, cfg=None: {"tier": "MC-OFF", "actual_paths": 0, "canonical": False},
+    )
+    monkeypatch.setattr(runner, "run_package_monte_carlo", fail_if_called)
+
+    result = runner._run_or_skip_package_monte_carlo(
+        projections={},
+        package_utility={},
+        mc_route_ids=["R1"],
+        seed=1,
+        input_snapshot_id="SNAP",
+        selected_route_id="R1",
+        generated_at="2026-09-20T00:00:00Z",
+    )
+
+    assert result["execution_state"] == "NOT_RUN"
+    assert result["actual_paths"] == 0
+    assert result["reason"]
+
+
+def test_adaptive_mc_enabled_non_off_tier_uses_resolved_path_count(monkeypatch):
+    captured = {}
+
+    def fake_run_package_monte_carlo(projections, package_utility, **kwargs):
+        captured.update(kwargs)
+        return {"execution_state": "PARTIAL", "actual_paths": kwargs["actual_paths"]}
+
+    monkeypatch.setattr(runner, "load_adaptive_mc_config", lambda: {"enabled": True})
+    monkeypatch.setattr(
+        runner, "mc_invocation_policy", lambda package_utility, route_id=None: {"status": "MC_OPTIONAL"}
+    )
+    monkeypatch.setattr(
+        runner,
+        "resolve_adaptive_mc_tier",
+        lambda status, cfg=None: {"tier": "MC-STANDARD", "actual_paths": 10_000, "canonical": False},
+    )
+    monkeypatch.setattr(runner, "run_package_monte_carlo", fake_run_package_monte_carlo)
+
+    result = runner._run_or_skip_package_monte_carlo(
+        projections={},
+        package_utility={},
+        mc_route_ids=["R1"],
+        seed=1,
+        input_snapshot_id="SNAP",
+        selected_route_id="R1",
+        generated_at="2026-09-20T00:00:00Z",
+    )
+
+    assert captured["actual_paths"] == 10_000
+    assert captured["canonical"] is False
+    assert result["execution_state"] == "PARTIAL"

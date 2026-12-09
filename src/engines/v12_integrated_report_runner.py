@@ -43,6 +43,9 @@ from src.engines.v12_mini_league_overlay import (
 from src.engines.v12_monte_carlo import (
     attach_monte_carlo_to_package_utility,
     canonical_package_seed,
+    load_adaptive_mc_config,
+    mc_invocation_policy,
+    resolve_adaptive_mc_tier,
     run_package_monte_carlo,
 )
 from src.engines.v12_formation_monte_carlo import run_formation_monte_carlo
@@ -860,6 +863,81 @@ _PROFILED_STAGE_NAMES = frozenset(
         "P1_4_MONTE_CARLO",
     }
 )
+
+
+def _run_or_skip_package_monte_carlo(
+    *,
+    projections: Mapping[str, Any],
+    package_utility: Mapping[str, Any],
+    mc_route_ids: Sequence[str],
+    seed: int,
+    input_snapshot_id: str,
+    selected_route_id: str,
+    generated_at: str | None,
+) -> dict[str, Any]:
+    """BARATAYUDA V12-R Phase 6/18 (Adaptive Monte Carlo, shadow-flagged).
+
+    Feature flag: config/intelligence/v12r_adaptive_monte_carlo.json "enabled".
+    Default is False, in which case this is byte-for-byte the pre-existing
+    call: run_package_monte_carlo(..., actual_paths=500_000, canonical=True).
+    No legacy behavior changes unless the flag is explicitly turned on.
+
+    When enabled, this consults the existing mc_invocation_policy() (already
+    used elsewhere, e.g. lineup_governance.py) for the selected route, maps
+    its status to a tier via resolve_adaptive_mc_tier(), and either:
+      - MC-OFF: skips the simulation call entirely and returns an explicit
+        NOT_RUN result (BARATAYUDA 10.5 graceful degradation; the existing
+        report_qa.py MC gate already accepts execution_state == "NOT_RUN"
+        with a "reason").
+      - any other tier: calls the UNCHANGED run_package_monte_carlo with
+        that tier's actual_paths/canonical instead of the hardcoded 500k.
+    """
+    adaptive_cfg = load_adaptive_mc_config()
+    if not adaptive_cfg.get("enabled"):
+        return run_package_monte_carlo(
+            projections,
+            package_utility,
+            actual_paths=500_000,
+            seed=seed,
+            input_snapshot_id=input_snapshot_id,
+            route_ids=mc_route_ids,
+            selected_route_id=selected_route_id,
+            canonical=True,
+            generated_at=generated_at,
+        )
+
+    policy = mc_invocation_policy(package_utility, route_id=selected_route_id)
+    tier = resolve_adaptive_mc_tier(str(policy.get("status")), cfg=adaptive_cfg)
+
+    if tier["tier"] == "MC-OFF":
+        return {
+            "model_owner": "V12_MONTE_CARLO",
+            "model_id": "v12_correlated_monte_carlo",
+            "execution_state": "NOT_RUN",
+            "canonical_pass": False,
+            "actual_paths": 0,
+            "selected_route_id": selected_route_id,
+            "route_ids": list(mc_route_ids),
+            "reason": (
+                "V12R_ADAPTIVE_MC_OFF: invocation_policy status="
+                f"{policy.get('status')} resolved to tier MC-OFF "
+                "(BARATAYUDA 10.1/10.3: not activated merely because the "
+                "report is DEEP)"
+            ),
+            "generated_at": generated_at,
+        }
+
+    return run_package_monte_carlo(
+        projections,
+        package_utility,
+        actual_paths=tier["actual_paths"],
+        seed=seed,
+        input_snapshot_id=input_snapshot_id,
+        route_ids=mc_route_ids,
+        selected_route_id=selected_route_id,
+        canonical=tier["canonical"],
+        generated_at=generated_at,
+    )
 
 
 def _stage_profile_path(name: str) -> Path | None:
@@ -8781,10 +8859,10 @@ def run_deep(
             monte_carlo = _stage(
                 ledger,
                 "P1_4_MONTE_CARLO",
-                lambda: run_package_monte_carlo(
-                    projections,
-                    package_utility,
-                    actual_paths=500_000,
+                lambda: _run_or_skip_package_monte_carlo(
+                    projections=projections,
+                    package_utility=package_utility,
+                    mc_route_ids=mc_route_ids,
                     seed=canonical_package_seed(
                         projections,
                         package_utility,
@@ -8800,11 +8878,9 @@ def run_deep(
                             }
                         )[:24]
                     ),
-                    route_ids=mc_route_ids,
                     selected_route_id=(
                         mc_route_ids[0] if mc_route_ids else "HOLD"
                     ),
-                    canonical=True,
                     generated_at=report_slot,
                 ),
                 required=True,

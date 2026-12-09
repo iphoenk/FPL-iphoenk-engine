@@ -265,3 +265,28 @@ Not measured in this pass: CPU/memory utilization (not exposed by
 standard GitHub-hosted runners without extra instrumentation), cache hit
 rate, data completeness, and report size — these remain genuinely NOT
 DONE, not filled with placeholders.
+
+## 7. Phase 0.4 — Module-by-module gap table (based on sections 1-6)
+
+Status values per BARATAYUDA's own legend (section 4.4 of the mandate).
+Scope: Monte Carlo / adaptive-simulation surface only, where this pass has
+direct evidence. This is not a full-repository gap table (that would need
+the untraced fan-out noted in 4.2.3).
+
+| Module / capability | File | Status | Evidence | Risk if touched further |
+|---|---|---|---|---|
+| Canonical MC500K engine | `src/engines/v12_monte_carlo.py` | EXISTS AND VALID | 94-135 tests passing across this branch's commits; only pre-existing failure is an unrelated CPU-count assumption | Low if left alone; this branch never changed canonical-path output |
+| QA acceptance of degraded/adaptive MC | `src/runtime_v6/domains/report_plane/report_qa.py` | EXISTS AND VALID | Already accepts `PARTIAL`/`NOT_RUN` with a reason (section 4.2.2); no change needed or made | None — unmodified |
+| Adaptive MC tier resolver | `config/intelligence/v12r_adaptive_monte_carlo.json`, `resolve_adaptive_mc_tier()` | DONE FUNCTIONAL, not yet production-activated | New in this branch; additive; flag defaults false | Low — isolated, tested, flag-gated |
+| Adaptive MC wiring into DEEP pipeline | `src/engines/v12_integrated_report_runner.py::_run_or_skip_package_monte_carlo` | DONE FUNCTIONAL, not yet production-activated | New in this branch; default path byte-identical to legacy (41+94 tests) | Low while flag is false; MEDIUM once flag flips (changes real decision inputs) |
+| Tier-specific convergence checkpoints | `checkpoint_schedule` param on `run_correlated_monte_carlo`/`run_package_monte_carlo` | DONE FUNCTIONAL | New in this branch; `None` default proven byte-identical (test_68) | Low |
+| MC-DEEP tier (50k paths) validity | n/a (tier definition) | MONITOR — promising, not yet owner-accepted | 20/20 seeds PASS, tight bias (section 5.3) on ONE bounded synthetic fixture | Needs a second fixture / real snapshot before Phase 18 Step 3 |
+| MC-STANDARD tier (10k paths) validity | n/a | MONITOR — insufficient evidence | 14/20 (70%) PASS, wider bias (section 5.3) | Not ready; needs more seeds or a policy restriction |
+| MC-LITE tier (1k paths) validity | n/a | BLOCKED BY DATA (evidence says: don't use yet) | 4/20 (20%) PASS, widest spread (section 5.3) | Should not be enabled as configured |
+| Real-pipeline MC runtime share of a live DEEP occurrence | n/a | MISSING | Section 6 explicitly notes this needs `V12_STAGE_PROFILE_DIR` profiling on a real run, not yet done | Needs an authorized profiling run against real/live data |
+| Full MC fan-out (`v12_formation_monte_carlo.py`, `v12_mini_league_overlay.py`, etc., ~35 more files) | various | MISSING (not yet audited) | Listed, not traced (section 4.2.3) | Unknown until audited |
+
+This table will need to grow module-by-module as later BARATAYUDA phases
+(Football Intelligence, Universe Screening, Scoring Engine, Decision
+Optimizer, etc.) are actually audited — none of those have been started
+in this branch yet, and this document does not claim otherwise.

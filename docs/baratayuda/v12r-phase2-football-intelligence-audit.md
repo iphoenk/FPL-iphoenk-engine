@@ -24,7 +24,7 @@ than absent.
 |---|---|---|---|
 | 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and traced end-to-end through the live production path (see corrections below, including one residual dataset-format confidence caveat) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`, `v12_analytics_foundation.py`, `source_native.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against both the V6 official-history shadow bridge and the live production report path — the literal-absence framing from the first pass did not survive that trace |
 | 6.2 | Position and Role Intelligence | EXISTS, NOT RE-VERIFIED | `v12_tactical_role.py`, `v12_position_probability_components.py`, `config/intelligence/tactical_role_canonical.json`, `config/intelligence/tactical_role_context.json` |
-| 6.3 | Set-Piece Intelligence | EXISTS, NOT RE-VERIFIED | `src/models/official_role_evidence.py` has explicit `_set_piece_role()` and `_penalty_role()` functions |
+| 6.3 | Set-Piece Intelligence | EXISTS, re-verified: two distinct layers, one wired into scoring, one explicitly not (see correction below) | `official_role_evidence.py`'s `_set_piece_role()`/`_penalty_role()`; `v12_position_probability_components.py`'s `_set_piece_process()` and `_position_goal_process()`'s `lambda_set_piece90` |
 | 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
 | 6.5 | Opponent Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/intelligence/understat_tactical.py`, `config/intelligence/understat_tactical.json` |
 | 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
@@ -123,6 +123,52 @@ mechanism is now traced end-to-end through the live production path and
 found consistent with BARATAYUDA's required separation, with the residual
 uncertainty being a reasonable-confidence inference about an external
 dataset's format rather than an unresolved code-path question.**
+
+## 6.3 Set-Piece Intelligence, re-verified (two distinct layers)
+
+A deeper read found two genuinely separate mechanisms under this one
+subsection, with different, specific statuses — not a single "exists/doesn't"
+answer:
+
+1. **Historical goal-type share, wired into scoring.**
+   `_position_goal_process()` computes
+   `lambda_set_piece90 = goal_rate90 * shares["set_piece"]` — the player's
+   own historical goals-per-90 rate, decomposed by what share of their past
+   goals came from set pieces. This number genuinely feeds the player's
+   expected-goals lambda, so a player with a strong set-piece scoring history
+   does get more expected goals from this path. It is backward-looking: it
+   reflects the player's own past goal-type mix, not a current, real-time
+   taker assignment.
+2. **Current official taker-order evidence, explicitly NOT wired into
+   scoring.** `official_role_evidence.py`'s `_set_piece_role()` /
+   `_penalty_role()` attach the official bootstrap's current
+   `penalties_order` / `corners_and_indirect_freekicks_order` /
+   `direct_freekicks_order` ranks and text to each player's projection — but
+   every returned dict explicitly carries `"advisory_only": True,
+   "share_or_probability_inferred": False`. By the code's own labeling, this
+   is presentation/advisory data, not a scoring input.
+
+A third, separate `_set_piece_process()` function computes a full
+`P(set piece) x P(taker) x P(target involved) x P(shot) x P(goal)` chain
+(`v12_position_probability_components.py:1106`) and is attached to
+`position_engine["set_piece_process"]` alongside `goal_process` — but its own
+components (`set_piece_taker_share`, `set_piece_target_share`, etc.) come
+from an `advanced` input this pass did not trace to a concrete data source,
+and its own `status` field (`AVAILABLE_COMPLETE_COMPONENT_CHAIN` vs
+`PARTIAL_OR_UNAVAILABLE_FACTUAL_COMPONENTS`) suggests it is frequently
+incomplete and reported as such (no imputed zero) rather than always
+populated. This looks like an honestly-gated explainability decomposition,
+not confirmed as a second scoring input distinct from `lambda_set_piece90`.
+
+**Net finding: set-piece scoring influence exists and is real, but is driven
+by each player's own historical goal-type mix, not by whether they are
+currently the designated taker per the official record. A genuine taker
+change (new penalty taker after a transfer or injury, say) would not move
+this player's expected goals until enough new set-piece goals accumulate in
+their own history — the official current-taker evidence exists in the repo
+but is explicitly not used that way.** This is a more precise, more useful
+finding than "exists, not re-verified," and is a legitimate, specific gap if
+the owner wants current-taker-reactive set-piece scoring.
 
 ## Immediate, honest conclusion
 

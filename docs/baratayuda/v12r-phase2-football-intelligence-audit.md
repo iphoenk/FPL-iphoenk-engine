@@ -28,7 +28,7 @@ than absent.
 | 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
 | 6.5 | Opponent Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/intelligence/understat_tactical.py`, `config/intelligence/understat_tactical.json` |
 | 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
-| 6.7 | Tactical Matchup Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/engines/tactical_decision_consumption.py`, `src/engines/tactical_context_service.py` |
+| 6.7 | Tactical Matchup Intelligence | RE-VERIFIED: confirmed wired into live scoring, two-layer model | `v12_position_probability_components.py::build_dynamic_matchup_vector()`, called from the live production path in `historical_projection.py`; see correction below |
 | 6.8 | All-Competition Intelligence | EXISTS, NOT RE-VERIFIED (narrow) | `src/engines/understat_tactical_context.py`; competition-window separation not independently confirmed in this pass |
 | 6.9 | Fatigue and Rotation Intelligence | EXISTS, PARTIAL (self-reported by the codebase itself) | `src/engines/v12_rotation_risk.py`, `src/engines/competitive_load.py` (also feeds `mc_invocation_policy`-adjacent decisions). Corroborating evidence: `src/engines/v12_contextual_dynamics.py::data_capability_audit()` is the repo's own self-rating of what data is available for its contextual-dynamics layer, and it rates `"substitution_timing": "PARTIAL"` and `"actual_role_position": "PARTIAL"` directly — an independent, pre-existing admission from the codebase itself that this exact capability is incomplete, not something inferred by this audit |
 
@@ -169,6 +169,40 @@ their own history — the official current-taker evidence exists in the repo
 but is explicitly not used that way.** This is a more precise, more useful
 finding than "exists, not re-verified," and is a legitimate, specific gap if
 the owner wants current-taker-reactive set-piece scoring.
+
+## 6.7 Tactical Matchup Intelligence, re-verified (confirmed wired in)
+
+Unlike 6.3, this one checks out cleanly as a working, live-scoring mechanism,
+traced end-to-end:
+
+- `historical_projection.py` (the live production dispatcher, same one
+  confirmed for 6.1) calls
+  `v12_position_probability_components.py::build_dynamic_matchup_vector()`
+  with the player's position, tactical role, the specific fixture matchup,
+  and home/away — a genuinely position- and role-aware model, not a single
+  generic FDR-style number (its own docstring: "Position/role-specific FDR
+  vector. Official FDR is sanity-only.").
+- Its output has two layers, both actually consumed:
+  1. A base attack/clean-sheet/pressure index per position (e.g. DEF's
+     `defcon` multiplier scales with opponent attacking pressure, MID's
+     `goal`/`creation` multipliers scale with the team's own expected goals)
+     — this layer is noted in the code as already folded into the earlier
+     "P1.3 fixture context" base multiplier.
+  2. A `football_mechanism_interactions` list of role/opponent-specific
+     residual adjustments, which `historical_projection.py` explicitly
+     multiplies into `contextual["event_multipliers"]["goal"]` and
+     `["assist"]` — and those exact keys are what
+     `v12_player_events.py::project_player_fixture()` reads
+     (`contextual_goal_multiplier`, `contextual_assist_multiplier`) to scale
+     `goal_rate`/`assist_rate` in the final posterior predictive computation.
+
+This is a complete, traced chain from matchup classification to the actual
+number used in expected points — a stronger result than 6.1 or 6.3, where a
+genuine piece of current information (fixture-level DNP, current taker
+order) turned out to be unused or only partially used. Here, the specific
+opponent matchup genuinely moves a player's expected goals and assists in
+the live production path, position- and role-aware, not a flat team-level
+adjustment.
 
 ## Immediate, honest conclusion
 

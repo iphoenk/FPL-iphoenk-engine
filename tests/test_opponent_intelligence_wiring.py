@@ -138,8 +138,22 @@ def test_omitting_official_fixtures_is_fully_backward_compatible():
     assert _interactions(out_without_kwarg) == []
 
 
-def test_disabled_flag_is_exact_noop_even_with_fixtures_supplied():
-    assert oi.is_enabled() is False  # shipped default
+def test_shipped_default_is_enabled_and_calibrated():
+    # Recalibration (second pass, BARATAYUDA V12-R Section 6.5): a
+    # 30%-recent/70%-season-baseline shrinkage blend of the 3-match rate
+    # beat the naive baseline on a leakage-free walk-forward backtest
+    # (MAE 0.9846 vs 0.9926) -- the only one of twelve tested candidates to
+    # do so. The shipped config now enables this calibrated model by
+    # default; see config/intelligence/v12r_opponent_intelligence.json and
+    # scripts/v12r_part_e_functional_acceptance.py for the backtest.
+    assert oi.is_enabled() is True
+
+
+def test_disabled_flag_is_exact_noop_even_with_fixtures_supplied(monkeypatch):
+    cfg = dict(oi.load_config())
+    cfg["enabled"] = False
+    monkeypatch.setattr(oi, "load_config", lambda: cfg)
+
     out = _build(official_fixtures=_official_fixtures())
     baseline = _build()
     assert json.dumps(out, sort_keys=True) == json.dumps(baseline, sort_keys=True)

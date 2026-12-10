@@ -25,7 +25,7 @@ than absent.
 | 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and traced end-to-end through the live production path (see corrections below, including one residual dataset-format confidence caveat) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`, `v12_analytics_foundation.py`, `source_native.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against both the V6 official-history shadow bridge and the live production report path — the literal-absence framing from the first pass did not survive that trace |
 | 6.2 | Position and Role Intelligence | RE-VERIFIED: role profile confirmed to feed the live scoring pipeline, one open nuance flagged | `v12_tactical_role.py` (2256 lines — not fully read this pass), wired via `historical_projection.py` into `build_dynamic_matchup_vector()`'s `role=` parameter; see note below |
 | 6.3 | Set-Piece Intelligence | EXISTS, re-verified: two distinct layers, one wired into scoring, one explicitly not (see correction below) | `official_role_evidence.py`'s `_set_piece_role()`/`_penalty_role()`; `v12_position_probability_components.py`'s `_set_piece_process()` and `_position_goal_process()`'s `lambda_set_piece90` |
-| 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
+| 6.4 | Team Intelligence | RE-VERIFIED: confirmed required, fail-closed input to live production | `src/models/team_strength.py::build_team_strength()`, called as a `required=True` stage in `v12_integrated_report_runner.py`; see note below |
 | 6.5 | Opponent Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/intelligence/understat_tactical.py`, `config/intelligence/understat_tactical.json` |
 | 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
 | 6.7 | Tactical Matchup Intelligence | RE-VERIFIED: confirmed wired into live scoring, two-layer model | `v12_position_probability_components.py::build_dynamic_matchup_vector()`, called from the live production path in `historical_projection.py`; see correction below |
@@ -228,6 +228,24 @@ the field is informational/confidence-labeling rather than a functional
 gate — the role string itself appears to drive scoring regardless of what
 `decision_influence` says. Confirming that would require reading
 `score_tactical_role()`'s own body, which this pass did not do.
+
+## 6.4 Team Intelligence, re-verified
+
+`v12_integrated_report_runner.py`'s live report pipeline calls
+`build_team_strength(bootstrap, fixtures)` — a Poisson-based, recent-form-
+weighted team-strength model (`src/models/team_strength.py`) — as a
+`"TEAM_STRENGTH"` stage marked `required=True`: if it fails, the pipeline
+fails closed rather than silently falling back. Its output (`strength`) is
+then passed directly into `build_player_projections` (the same
+`historical_projection.build()` already confirmed for 6.1/6.2/6.7), which is
+where the fixture-level `home_expected_goals`/`away_expected_goals`/clean-
+sheet inputs that 6.7's matchup vector adjusts actually originate. This
+confirms 6.4 is not just present but a mandatory, load-bearing foundation
+layer underneath the already-verified matchup/role pipeline — not a
+decorative or optional add-on. This pass did not read `build_team_strength`'s
+own internals in depth (e.g. exactly how `recent_form_weight_max` is tuned or
+validated); only that it is called, required, and that its output reaches the
+scoring chain.
 
 ## Immediate, honest conclusion
 

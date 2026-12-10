@@ -172,9 +172,28 @@ claimed.**
    README's IMP-02 entry), this subsection's named data path is both unwired
    and currently unreachable. First subsection in this whole audit confirmed
    negative rather than positive or partial.
-6. **6.8 All-Competition Intelligence, 6.9 Fatigue/Rotation Intelligence** —
-   not yet re-verified at this same depth; decision-quality regression
-   testing (MC-ON vs MC-OFF) also not yet attempted.
+6. **6.8 All-Competition Intelligence — re-verified: live in the report, not
+   in scoring.** Cross-competition (PL/UCL/UEL/Conference League/FA
+   Cup/League Cup) schedule data genuinely reaches the live report via
+   `collect_verified_non_pl_schedule()` → `calendar_context["player_workload"]`,
+   but `_enrich_all15_rows()` attaches it as a display field onto rows whose
+   `xmins`/`xPts` were already computed from `projections` — it decorates
+   the report, it does not feed the scoring.
+7. **6.9 Fatigue/Rotation Intelligence — re-verified: root cause of the
+   self-reported PARTIAL is now specific.** Three paths traced: (a) a
+   `rotation_risk` scalar that IS wired into the minutes-scaling math in
+   `xmins_v2.py`/`v12_player_minutes.py`, but no caller anywhere sets it, so
+   it is always 0.0 in production — mathematically present, operationally
+   dead; (b) the structured rotation-news path
+   (`v12_rotation_risk.py::validate_rotation_events()`/`build_minutes_scenarios()`)
+   is explicitly evidentiary by its own code comment and writes only to
+   diagnostic fields, never to the minutes actually used; (c) the one place
+   this code runs live is a block hardcoded to element 411 (Haaland)
+   producing a narrative display overlay, not a general per-player input.
+   `competitive_load.py`'s output is independently self-labeled
+   `"competitive_load_rewrites_xpts": False`.
+8. **Decision-quality regression testing (MC-ON vs MC-OFF)** — not yet
+   attempted.
 
 ## 11. Deployment and rollback references
 

@@ -29,8 +29,8 @@ than absent.
 | 6.5 | Opponent Intelligence | RE-VERIFIED: exists in code, confirmed NOT wired into live xPts scoring (its own code says so explicitly) | `tactical_context_service.py`, `understat_tactical_context.py`; see note below |
 | 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
 | 6.7 | Tactical Matchup Intelligence | RE-VERIFIED: confirmed wired into live scoring, two-layer model | `v12_position_probability_components.py::build_dynamic_matchup_vector()`, called from the live production path in `historical_projection.py`; see correction below |
-| 6.8 | All-Competition Intelligence | EXISTS, NOT RE-VERIFIED (narrow) | `src/engines/understat_tactical_context.py`; competition-window separation not independently confirmed in this pass |
-| 6.9 | Fatigue and Rotation Intelligence | EXISTS, PARTIAL (self-reported by the codebase itself) | `src/engines/v12_rotation_risk.py`, `src/engines/competitive_load.py` (also feeds `mc_invocation_policy`-adjacent decisions). Corroborating evidence: `src/engines/v12_contextual_dynamics.py::data_capability_audit()` is the repo's own self-rating of what data is available for its contextual-dynamics layer, and it rates `"substitution_timing": "PARTIAL"` and `"actual_role_position": "PARTIAL"` directly — an independent, pre-existing admission from the codebase itself that this exact capability is incomplete, not something inferred by this audit |
+| 6.8 | All-Competition Intelligence | RE-VERIFIED: cross-competition schedule data reaches the live report, but only as post-hoc display enrichment, not as a scoring input | `src/sources/report_time_competition_schedule.py::collect_verified_non_pl_schedule()`, `src/runtime_v6/domains/acquisition/espn_recent.py` (PL + UCL + UEL + Conference League + FA Cup + League Cup), wired through `v12_s05_binding.py::build_report_time_s05_inputs()` into `calendar_context`; see note below |
+| 6.9 | Fatigue and Rotation Intelligence | RE-VERIFIED: sharpened from "PARTIAL" to a specific root cause — the wired mechanism exists but its live input is never populated, and the one path that IS populated explicitly declines to mutate the score | `src/engines/v12_rotation_risk.py`, `src/engines/competitive_load.py`, `src/models/xmins_v2.py`, `src/engines/v12_player_minutes.py::estimate_player_minutes()`; see note below |
 
 ## What "NOT RE-VERIFIED" means here
 
@@ -277,6 +277,79 @@ one named upstream source is currently durably rejecting requests anyway.**
 This is a real, specific, negative finding — the first subsection in this
 audit confirmed NOT reaching production scoring, as opposed to 6.3's
 partial-wiring or 6.1/6.2's confirmed-correct wiring.
+
+## 6.8 All-Competition Intelligence, re-verified (display enrichment only, not a scoring input)
+
+Tracing the actual call chain for cross-competition (PL + UCL + UEL +
+Conference League + FA Cup + League Cup) data:
+
+- `espn_recent.py` names the allowed competition slugs explicitly:
+  `eng.1`, `uefa.champions`, `uefa.europa`, `uefa.europa.conf`, `eng.fa`,
+  `eng.league_cup`.
+- `report_time_competition_schedule.py::collect_verified_non_pl_schedule()`
+  fetches bounded public club schedules across those competitions and IS
+  called in production, via `v12_s05_binding.py::build_report_time_s05_inputs()`,
+  from `v12_integrated_report_runner.py` (the "REPORT_TIME_S05_BINDING"
+  stage).
+- Its output (`verified_schedule_events`) feeds `build_calendar_workload_context()`,
+  producing `calendar_context["player_workload"]`.
+- Tracing where `player_workload` is actually consumed: `_enrich_all15_rows()`
+  reads `xmins = xm.get(...)` from the *already-computed* `player` projection
+  (`pmap = _projection_map(projections)`), built earlier in the pipeline, and
+  separately reads `workload = workload_map.get(element)` purely to attach as
+  an additional display field on the same output row. The workload value is
+  never merged back into the inputs that produced `xmins`/`xPts` in the first
+  place — it decorates the report row after scoring has already happened.
+
+**Net finding: 6.8 All-Competition Intelligence is real, live, cross-competition
+schedule data that does reach the production report — but as a workload/fatigue
+*display* annotation on already-scored rows, not as an input that changes any
+player's expected minutes or expected points.** This is a different shape of
+gap from 6.5: the data pipeline is wired into the live report, just not into
+the live *scoring*.
+
+## 6.9 Fatigue and Rotation Intelligence, re-verified (root cause of the self-reported PARTIAL)
+
+The repo already self-rates this PARTIAL (`v12_contextual_dynamics.py::data_capability_audit()`).
+Tracing why, there turn out to be three separate paths, and none of them
+currently mutates a score:
+
+1. **A wired-but-dead scalar.** Both `xmins_v2.py` and
+   `v12_player_minutes.py::_estimate_core()` read a `context.get("rotation_risk")`
+   float (0.0-1.0) and use it to scale down start probability
+   (`* (1.0 - rotation_risk * rotation_strength)`) — this part of the math is
+   genuinely wired. But a repo-wide search for any caller that *sets* the
+   `rotation_risk` key in context found none. It always defaults to `0.0`,
+   so in the live chain this multiplier currently always evaluates to 1.0 —
+   mathematically present, operationally inert.
+2. **An explicitly evidentiary path.** `v12_player_minutes.py::estimate_player_minutes()`
+   calls `v12_rotation_risk.py`'s `validate_rotation_events()` and
+   `build_minutes_scenarios()` when `context["rotation_risk_events"]` is
+   populated — but the function's own comment states plainly: "Rotation news
+   is evidence and scenario metadata. It cannot silently mutate P(start)
+   unless a separately governed calibration is supplied." The outputs land in
+   `rotation_risk_evidence`, `minutes_scenarios`, and a diagnostic
+   `mixture_only_variance` field — never back into the `expected_minutes`
+   value actually used downstream.
+3. **A hardcoded single-player narrative overlay.** The one place
+   `v12_rotation_risk.py`'s functions genuinely execute in the live report
+   (`v12_integrated_report_runner.py`) is a block hardcoded to element `411`
+   (Haaland) building a `rotation_overlay` dict, attached to report sections
+   as `"haaland_rotation"` / `"haaland_counterpart"` display keys. It is not
+   a general per-player mechanism — it runs for exactly one named player and
+   feeds narrative display, not the scoring pipeline.
+4. **Corroborating self-label.** `competitive_load.py`'s output, surfaced via
+   `v12_player_comparator.py`, is explicitly flagged
+   `"competitive_load_rewrites_xpts": False` in the comparator's own output —
+   the same explicit non-mutation pattern seen in 6.5 and 6.8.
+
+**Net finding: 6.9 Fatigue/Rotation Intelligence's existing self-rating of
+PARTIAL is confirmed, with the root cause now specific rather than general:
+it is not that the data is simply incomplete — the scalar mechanism designed
+to use it is live code with no live input, the generic evidence mechanism
+explicitly declines to mutate minutes by its own design, and the only
+mechanism that does run in production is scoped to one hardcoded player as
+narrative, not as a scoring input.**
 
 ## Immediate, honest conclusion
 

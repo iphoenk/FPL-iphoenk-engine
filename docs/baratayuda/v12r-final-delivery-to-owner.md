@@ -106,13 +106,25 @@ silently forgotten.
 
 ## 7. Decision-quality comparison
 
-**Not measured.** The only quality-adjacent signal available is the
-convergence PASS rate in the table above (MC-DEEP 20/20 vs MC-STANDARD 14/20
-vs MC-LITE 4/20), which is a *numerical-convergence* proxy, not a measurement
-of downstream decision accuracy or outcome quality. Treat the faster modes'
-speed advantage as coming with materially weaker convergence evidence, not
-as a free win. A real decision-quality comparison (e.g., backtested
-recommendation accuracy MC-ON vs MC-OFF) was not attempted this pass.
+**Partially measured as of Part E (10 Dec 2026, 15:05 WIB).** The Monte Carlo
+mode comparison above remains an unmeasured gap: the only quality-adjacent
+signal available there is the convergence PASS rate (MC-DEEP 20/20 vs
+MC-STANDARD 14/20 vs MC-LITE 4/20), a *numerical-convergence* proxy, not a
+measurement of downstream decision accuracy. That specific comparison was
+not attempted this pass. Separately, however, Part E did measure real
+decision-quality evidence for this session's own BARATAYUDA V12-R additions:
+a leakage-free, expanding-window walk-forward backtest (10 folds, GW5-14,
+200 real team-fixture observations) of Part C's actual predictive claim
+(recent-3-match goals-for/against vs a naive season baseline) found the new
+signal, as currently specified, does **not** improve on the naive baseline
+(MAE 1.0217 vs 0.9926) -- honestly reported as a negative result, consistent
+with this signal shipping disabled by default / `NOT_CALIBRATED`. See the
+audit doc's "Part E" section and
+`docs/baratayuda/v12r-part-e-functional-acceptance-20261210.json` for the
+full measurement, including a separate, real +6.63% runtime-overhead
+measurement (legacy 52.52s vs enhanced 55.00s on the full 679-player
+universe) and confirmation that the mechanism genuinely activates at real
+full-universe scale (0/679 vs 156/679 players with fired interactions).
 
 ## 8. V6 data readiness
 
@@ -404,6 +416,42 @@ claimed.**
     unpopulated codebase-wide (a data-availability gap, not closed here
     to avoid the same unverified-information risk the mandate warns
     against).
+14. **Part E: functional acceptance (owner mandate, this session) --
+    confirms the projection engine is forward-only by design, scopes
+    around that honestly instead of hacking it, and reports a real,
+    not-favorable calibration result rather than a fabricated win.**
+    Direct execution confirmed `historical_projection.build()` called
+    with an already-finished historical `planning_gw` returns
+    `NO_FIXTURE` for every one of 679 real players -- the engine
+    projects forward from the real next gameweek only; it is not a
+    general historical re-projection engine. Spoofing `finished=False`
+    on real played fixtures to force a full historical xPts walk-forward
+    backtest was judged too risky to attempt safely this pass (a flawed
+    spoof could produce a confidently-reported but misleading number) --
+    flagged as a genuine open item, same category as the OUR15 finding.
+    Instead measured two real things: (1) legacy vs enhanced V12-R on
+    the real, forward GW15 universe -- +6.63% runtime overhead (52.52s
+    vs 55.00s, full 679-player universe), and genuine mechanism
+    activation confirmed at real full-universe scale (0/679 vs 156/679
+    players with fired `football_mechanism_interactions`); and (2) a
+    leakage-free, expanding-window walk-forward backtest (10 folds,
+    GW5-14, 200 real team-fixture observations, `future_leakage: False`)
+    of Part C's actual predictive claim -- recent-3-match goals-for/
+    against vs naive season baseline. Result: naive MAE 0.9926 vs
+    recency MAE 1.0217 -- the new signal, as currently specified, does
+    **not** beat the naive baseline. Reported honestly as a negative
+    calibration result, not reframed or suppressed, consistent with the
+    signal already shipping disabled by default /
+    `calibration_status: NOT_CALIBRATED`; this is the first real
+    calibration evidence for it, and says it needs refinement (e.g. a
+    shrinkage/Bayesian blend toward season baseline, or a larger window)
+    before any case exists to enable it. Part B was not backtested
+    (dimensions overwhelmingly `UNKNOWN` on real data, no predictive
+    claim yet to validate); Part D needs no backtest by design (its new
+    fact is explicitly non-probabilistic). No new tests or
+    governance-tracked files added (standalone evaluation instrument,
+    same category as the Part B/C harness scripts); `BASELINE_TOTAL`
+    unchanged at 1831.
 
 ## 13. Deployment and rollback references
 

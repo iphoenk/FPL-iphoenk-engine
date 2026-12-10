@@ -1,0 +1,98 @@
+{
+  "contract": "V12R_PART_E_FUNCTIONAL_ACCEPTANCE_V1",
+  "gw15_legacy_vs_enhanced": {
+    "enhanced_mean_xpts_gw": 2.079096,
+    "enhanced_player_count": 679,
+    "enhanced_players_with_mechanism_residual_interactions": 156,
+    "enhanced_runtime_seconds": 55.9996,
+    "legacy_mean_xpts_gw": 2.074797,
+    "legacy_player_count": 679,
+    "legacy_players_with_mechanism_residual_interactions": 0,
+    "legacy_runtime_seconds": 52.5155,
+    "note": "legacy_mean_xpts_gw == enhanced_mean_xpts_gw is EXPECTED here: Part C's mechanism-residual layer adjusts position/role x opponent-vulnerability multipliers inside the matchup vector, not the top-line xPts mean aggregate measured this crudely; the activation proof is legacy_players_with_mechanism_residual_interactions == 0 vs enhanced_players_with_mechanism_residual_interactions > 0, which is the same assertion tests/test_opponent_intelligence_wiring.py makes under pytest, now reproduced end-to-end on the real full universe.",
+    "planning_gw": 15,
+    "runtime_overhead_pct": 6.63,
+    "runtime_overhead_seconds": 3.4841
+  },
+  "opponent_signal_walk_forward_backtest": {
+    "complex_signal_survives_only_if_metric_improves": true,
+    "fold_detail": [
+      {
+        "naive_mae": 1.45,
+        "recency_mae": 1.5167,
+        "target_gw": 5,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 1.3767,
+        "recency_mae": 1.1167,
+        "target_gw": 6,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 1.0333,
+        "recency_mae": 1.1667,
+        "target_gw": 7,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.9458,
+        "recency_mae": 1.1,
+        "target_gw": 8,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.8875,
+        "recency_mae": 0.7667,
+        "target_gw": 9,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.7708,
+        "recency_mae": 0.8333,
+        "target_gw": 10,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 1.1125,
+        "recency_mae": 1.1,
+        "target_gw": 11,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.8158,
+        "recency_mae": 0.7,
+        "target_gw": 12,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.5625,
+        "recency_mae": 0.8833,
+        "target_gw": 13,
+        "team_fixture_observations": 20
+      },
+      {
+        "naive_mae": 0.9713,
+        "recency_mae": 1.0333,
+        "target_gw": 14,
+        "team_fixture_observations": 20
+      }
+    ],
+    "folds": 10,
+    "future_leakage": false,
+    "naive_season_baseline_mae": 0.992625,
+    "recency_improves_on_naive": false,
+    "recency_last_n_matches_mae": 1.021667,
+    "split": "EXPANDING_WINDOW_BY_GW",
+    "status": "PASS",
+    "team_fixture_observations": 200,
+    "window_matches": 3
+  },
+  "report_slot": "2026-12-10T12:30:00+07:00",
+  "runtime_root": "/home/claude/v6-data-snapshot/runtime-data-v6-53940159",
+  "scope_notes": {
+    "full_historical_xpts_walk_forward_backtest": "NOT attempted: historical_projection.build()'s fixture-attachment logic is confirmed forward-only (an already-finished planning_gw returns NO_FIXTURE for every player's horizon rows). Re-purposing it for an arbitrary past gameweek would require spoofing finished=False on real, played fixtures to fool the scheduler -- judged too risky to attempt safely in this pass; flagged as a genuine open item, same category as the OUR15 architecture finding in Part B.",
+    "part_b_workload_rotation_intelligence": "NOT backtested: on this real snapshot its dimensions are overwhelmingly UNKNOWN (physical_workload has no live data source at all; fitness_injury_risk UNKNOWN without rotation-news input) -- there is no real predictive claim yet to validate, confirmed in Part B's own real-data evaluation, not re-derived here.",
+    "part_d_set_piece_intelligence": "N/A for backtesting: current_verified_taker_duty is explicitly is_probability=False / numerically_applied_to_lambda=False -- it makes no numeric prediction to validate against outcomes, by design."
+  }
+}

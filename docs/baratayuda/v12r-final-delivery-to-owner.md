@@ -116,12 +116,33 @@ recommendation accuracy MC-ON vs MC-OFF) was not attempted this pass.
 
 ## 8. V6 data readiness
 
-Per the Phase 19 DATA gate: freshness and competition-coverage claims rest on
-prior, dated README entries (ESPN acquisition, identity-gap classification)
-that were **not** re-verified by execution in this pass. Two of three RED
-providers (Understat, FotMob) are confirmed durable rejections, not transient
+**Updated 10 Dec 2026, 13:58 WIB, after an owner correction.** An earlier pass
+this session wrongly reported that no real V6 data snapshot exists anywhere in
+this sandbox; that was a code-branch-only search and was wrong. The owner
+correctly pointed to a separate branch, `runtime-data-v6`, which was fetched
+and checked out read-only (via a `git worktree`, never merged into this code
+branch, nothing committed back to it), pinned at commit
+`53940159ac8913d5806c3bc9a6b3ef239e9966fc`. Manifest: `overall: AMBER`,
+`source_count: 13`, no `critical_failures`/`control_failures`; the canonical
+identity spine (`official_fpl`) resolves all 679 players at coverage ratio
+1.0. Running the same canonical public-universe functions `run_deep()` uses
+directly against this real data confirmed: 679/679 real players, 20/20 real
+clubs, 9,242 real historical match rows, 679 real projection rows; real
+six-GW/20-club tactical-coverage scoping is structurally correct (20/20 clubs,
+correct rolling window `[9..14]`) but evidentially empty
+(`verified_team_fixture_observations: 0`), root-caused to the `fotmob` source
+being genuinely `AMBER`/`STALE_CACHE` in this snapshot slot — a correct,
+fail-closed rejection of stale evidence, not a code defect. GW15 is confirmed
+the *next*, not-yet-played gameweek (14 finished) in this snapshot, so a
+"GW15 shadow evaluation" is necessarily a forward projection, not a backtest
+against finalized results. Two of three RED providers (Understat, FotMob) were
+separately confirmed as durable rejections, not transient, in an earlier pass
 — a known, bounded gap, not full coverage. The private owner-team baseline
-(team 3462711) is **BLOCKED**: not available in this sandbox.
+(team 3462711) remains **BLOCKED**: real data confirms this branch publishes
+no `data/v6/personal/` directory at all (consistent with the prefetch's own
+`private_auth_reconciliation: PENDING_PROTECTED_PUBLISHER` status), so OUR15
+resolution genuinely cannot succeed from this public branch alone — see the
+new blocker item below for the resulting architecture finding.
 
 ## 9. Production acceptance gates
 
@@ -280,8 +301,40 @@ claimed.**
     performed this session and remain open Part E items — see the audit
     doc's "Part B" section for the full, itemized list of what is BLOCKED
     versus NOT_VERIFIED versus done.
+11. **Part B strengthened against real V6 data (owner correction accepted,
+    10 Dec 2026, 13:58 WIB) — superseding item 10's "no real V6 data" claim.**
+    See Section 8 above for the real-data findings (679/679 players, 20/20
+    clubs, real six-GW/20-club coverage scoping with an honest zero-verified-
+    observation count root-caused to fotmob's real stale-cache health,
+    `competitive_load.py` confirmed structurally disjoint from V6, no
+    remaining real-player scoring hardcoding). Per an explicit owner audit
+    instruction, `tests/test_competitive_load.py` (8 nodes) and
+    `tests/test_universe_workload_rotation_intelligence.py` (9 nodes) are now
+    admitted into `REQUIRED_FILES`; `BASELINE_TOTAL` re-verified 1796 -> 1813
+    against an actual `collect()`/`manifest()` run (no missing, duplicate or
+    empty shard). **New, confirmed, not-yet-patched architecture finding:**
+    `run_deep()`'s `OUR15_IDENTITY` stage hard-fails the *entire* report,
+    including every public-universe stage (team strength, foundation,
+    projections, Part B intelligence) that has no actual code dependency on
+    the owner's personal squad, whenever OUR15 cannot be resolved to exactly
+    15 rows. Real data confirms this is not a hypothetical: this branch
+    publishes no `data/v6/personal/` directory at all, so OUR15 resolution
+    genuinely fails here, meaning the live pipeline currently violates the
+    explicit requirement that missing private credentials must not block
+    public-universe evaluation. Fixing this safely means auditing roughly 20
+    downstream references to `owned`/`private_current_team` inside a single
+    >10,000-line function — judged too large and risky to attempt in this
+    pass without dedicated review. Instead, a standalone, read-only,
+    additive harness (`scripts/v12r_real_v6_gw15_shadow_evaluation.py`) calls
+    the same canonical building blocks directly, proving the public-universe
+    path works end-to-end on real data without that fix, with results
+    captured in `docs/baratayuda/v12r-part-b-real-data-evaluation-20261210.json`
+    (aggregate counts only; no private/personal data). **Recommended next
+    step, not yet done:** make the OUR15 stage non-fatal inside `run_deep()`
+    itself, with each downstream `owned`-dependent section degrading
+    explicitly instead of aborting the whole report.
 
-## 11. Deployment and rollback references
+## 12. Deployment and rollback references
 
 Nothing deployed or activated this pass. The two code changes are:
 

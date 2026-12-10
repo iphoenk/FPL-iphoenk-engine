@@ -26,7 +26,7 @@ than absent.
 | 6.2 | Position and Role Intelligence | RE-VERIFIED: role profile confirmed to feed the live scoring pipeline, one open nuance flagged | `v12_tactical_role.py` (2256 lines — not fully read this pass), wired via `historical_projection.py` into `build_dynamic_matchup_vector()`'s `role=` parameter; see note below |
 | 6.3 | Set-Piece Intelligence | EXISTS, re-verified: two distinct layers, one wired into scoring, one explicitly not (see correction below) | `official_role_evidence.py`'s `_set_piece_role()`/`_penalty_role()`; `v12_position_probability_components.py`'s `_set_piece_process()` and `_position_goal_process()`'s `lambda_set_piece90` |
 | 6.4 | Team Intelligence | RE-VERIFIED: confirmed required, fail-closed input to live production | `src/models/team_strength.py::build_team_strength()`, called as a `required=True` stage in `v12_integrated_report_runner.py`; see note below |
-| 6.5 | Opponent Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/intelligence/understat_tactical.py`, `config/intelligence/understat_tactical.json` |
+| 6.5 | Opponent Intelligence | RE-VERIFIED: exists in code, confirmed NOT wired into live xPts scoring (its own code says so explicitly) | `tactical_context_service.py`, `understat_tactical_context.py`; see note below |
 | 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
 | 6.7 | Tactical Matchup Intelligence | RE-VERIFIED: confirmed wired into live scoring, two-layer model | `v12_position_probability_components.py::build_dynamic_matchup_vector()`, called from the live production path in `historical_projection.py`; see correction below |
 | 6.8 | All-Competition Intelligence | EXISTS, NOT RE-VERIFIED (narrow) | `src/engines/understat_tactical_context.py`; competition-window separation not independently confirmed in this pass |
@@ -246,6 +246,37 @@ decorative or optional add-on. This pass did not read `build_team_strength`'s
 own internals in depth (e.g. exactly how `recent_form_weight_max` is tuned or
 validated); only that it is called, required, and that its output reaches the
 scoring chain.
+
+## 6.5 Opponent Intelligence, re-verified (confirmed NOT wired into scoring)
+
+Unlike 6.1/6.2/6.4/6.7, this one does not check out as live-wired. Tracing it:
+
+- `tactical_context_service.py` has no caller anywhere in `src/` outside
+  itself (not from `historical_projection.py`, not from
+  `v12_integrated_report_runner.py`, not from any other module) — it only
+  has `if __name__ == "__main__": run()`, meaning it runs as a standalone
+  script, not as part of the live report-generation import graph.
+- Its output files (`tactical_team_profiles.json`, `recent_tactical_form.json`,
+  `player_role_profiles.json`) are read back only by `weather_context.py` and
+  by `understat_tactical_context.py` itself — neither of which feeds
+  `historical_projection.py` or the scoring chain already traced for 6.1/6.2/
+  6.4/6.7.
+- `understat_tactical_context.py`'s own summary output is explicit, in its
+  own field names: `"optional_enrichment": True, "direct_xpts_mutation":
+  False, "direct_xmins_mutation": False`. The code itself states it does not
+  mutate expected points or expected minutes.
+- This lines up with the README's own 9 Dec 2026 IMP-02 entry: Understat's
+  `players_api` now returns a durable HTTP 405 rejection, not a transient
+  failure — the upstream source this subsection depends on is currently
+  not reachable at all, independent of whether the code would use it.
+
+**Net finding: 6.5 Opponent Intelligence exists as standalone tooling and is,
+by its own code's explicit labeling, optional enrichment that does not mutate
+expected points or expected minutes — not wired into live scoring, and its
+one named upstream source is currently durably rejecting requests anyway.**
+This is a real, specific, negative finding — the first subsection in this
+audit confirmed NOT reaching production scoring, as opposed to 6.3's
+partial-wiring or 6.1/6.2's confirmed-correct wiring.
 
 ## Immediate, honest conclusion
 

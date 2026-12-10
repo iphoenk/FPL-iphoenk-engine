@@ -161,9 +161,20 @@ claimed.**
    inference, not a certainty.
 4. **6.6 coach pattern layer and press-conference ingestion** — raw evidence
    exists, longitudinal pattern layer and press-conference ingestion do not.
-5. **Set-piece intelligence, tactical matchup, decision-quality regression
-   testing** — not yet audited or measured at all in this pass (distinct from
-   "confirmed absent" — genuinely unassessed).
+   This remains the one subsection needing genuinely new construction, not
+   deeper verification.
+5. **6.5 Opponent Intelligence — confirmed NOT wired into live scoring.**
+   Updated after this document was first written: `tactical_context_service.py`
+   has no caller anywhere in the live report-generation import graph (it only
+   runs standalone), and `understat_tactical_context.py`'s own summary output
+   explicitly states `direct_xpts_mutation: False` / `direct_xmins_mutation:
+   False`. Combined with Understat's now-durable HTTP 405 rejection (see
+   README's IMP-02 entry), this subsection's named data path is both unwired
+   and currently unreachable. First subsection in this whole audit confirmed
+   negative rather than positive or partial.
+6. **6.8 All-Competition Intelligence, 6.9 Fatigue/Rotation Intelligence** —
+   not yet re-verified at this same depth; decision-quality regression
+   testing (MC-ON vs MC-OFF) also not yet attempted.
 
 ## 11. Deployment and rollback references
 

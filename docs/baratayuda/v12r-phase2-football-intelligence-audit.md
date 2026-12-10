@@ -23,7 +23,7 @@ than absent.
 | BARATAYUDA 6.x | Subject | Status | Evidence |
 |---|---|---|---|
 | 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and traced end-to-end through the live production path (see corrections below, including one residual dataset-format confidence caveat) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`, `v12_analytics_foundation.py`, `source_native.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against both the V6 official-history shadow bridge and the live production report path — the literal-absence framing from the first pass did not survive that trace |
-| 6.2 | Position and Role Intelligence | EXISTS, NOT RE-VERIFIED | `v12_tactical_role.py`, `v12_position_probability_components.py`, `config/intelligence/tactical_role_canonical.json`, `config/intelligence/tactical_role_context.json` |
+| 6.2 | Position and Role Intelligence | RE-VERIFIED: role profile confirmed to feed the live scoring pipeline, one open nuance flagged | `v12_tactical_role.py` (2256 lines — not fully read this pass), wired via `historical_projection.py` into `build_dynamic_matchup_vector()`'s `role=` parameter; see note below |
 | 6.3 | Set-Piece Intelligence | EXISTS, re-verified: two distinct layers, one wired into scoring, one explicitly not (see correction below) | `official_role_evidence.py`'s `_set_piece_role()`/`_penalty_role()`; `v12_position_probability_components.py`'s `_set_piece_process()` and `_position_goal_process()`'s `lambda_set_piece90` |
 | 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
 | 6.5 | Opponent Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/tactical_matchup.json`, `src/intelligence/understat_tactical.py`, `config/intelligence/understat_tactical.json` |
@@ -203,6 +203,31 @@ order) turned out to be unused or only partially used. Here, the specific
 opponent matchup genuinely moves a player's expected goals and assists in
 the live production path, position- and role-aware, not a flat team-level
 adjustment.
+
+## 6.2 Position and Role Intelligence, re-verified (one open nuance)
+
+`v12_tactical_role.py` is a large, substantive module (2256 lines —
+`score_tactical_role()`, `classify_tactical_evidence()`, anti-double-counting
+and interaction guards) that this pass did not read in full. What was
+confirmed by tracing its output, not its internals: `historical_projection.py`
+reads `feature.get("tactical_role")`'s `profile` field and passes it directly
+as the `role=` argument to the already-confirmed-wired
+`build_dynamic_matchup_vector()` (6.7), which uses it via `_role_tokens()` to
+match role/opponent-specific interactions that do move `goal_rate`/
+`assist_rate`. So the role classification genuinely reaches live scoring
+through the 6.7 pipeline.
+
+**One open nuance, stated honestly rather than glossed over:** the fallback
+default when no tactical-role evidence exists is
+`{"profile": "UNASSESSED", "confidence": "NONE", "decision_influence":
+"ADVISORY_ONLY"}` — and `decision_influence` is not read anywhere in the code
+path traced here (only `profile` is). It is unclear from this pass alone
+whether `decision_influence` ever takes a value other than
+`"ADVISORY_ONLY"` even when a role genuinely is assessed, which would mean
+the field is informational/confidence-labeling rather than a functional
+gate — the role string itself appears to drive scoring regardless of what
+`decision_influence` says. Confirming that would require reading
+`score_tactical_role()`'s own body, which this pass did not do.
 
 ## Immediate, honest conclusion
 

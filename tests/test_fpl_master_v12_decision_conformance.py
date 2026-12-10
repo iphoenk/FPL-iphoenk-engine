@@ -31,6 +31,7 @@ from src.runtime_v6.domains.report_plane.report_qa import (
 from src.engines.production_contract_validate import (
     _validate_xmins_probability_contract,
 )
+from src.engines import v12_integrated_report_runner as _v12_report_runner
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -586,6 +587,65 @@ def test_transfer_scope_search_semantics_require_complete_full_universe_proof():
     )
     assert failed["status"] == "PARTIAL"
     assert "V12_SEARCH_PROOF_UNIVERSE_INCOMPLETE" in failed["failures"]
+
+
+def test_AA_baratayuda_phase13_5_adaptive_mc_off_output_passes_real_qa_gate(monkeypatch):
+    """BARATAYUDA V12-R Phase 13.5 QA modernization: 'Refactor [QA gates
+    requiring MC500K output] through versioned contracts so the
+    analytical V12-R path can pass valid QA without mandatory
+    simulation.'
+
+    Confirms this end-to-end with the *actual* Phase 6 adaptive-MC
+    function (_run_or_skip_package_monte_carlo), not a synthetic stand-in
+    like _not_run_mc(): its real MC-OFF output is fed straight into the
+    real report-plane QA validator, and the full decision proof must
+    still reach status PASS without a 500K-path Monte Carlo run.
+    """
+    monkeypatch.setattr(
+        _v12_report_runner, "load_adaptive_mc_config", lambda: {"enabled": True}
+    )
+    monkeypatch.setattr(
+        _v12_report_runner,
+        "mc_invocation_policy",
+        lambda package_utility, route_id=None: {"status": "MC_NOT_REQUIRED"},
+    )
+    monkeypatch.setattr(
+        _v12_report_runner,
+        "resolve_adaptive_mc_tier",
+        lambda status, cfg=None: {
+            "tier": "MC-OFF",
+            "actual_paths": 0,
+            "canonical": False,
+        },
+    )
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError(
+            "run_package_monte_carlo must not be called for MC-OFF tier"
+        )
+
+    monkeypatch.setattr(
+        _v12_report_runner, "run_package_monte_carlo", fail_if_called
+    )
+
+    adaptive_mc_off_output = _v12_report_runner._run_or_skip_package_monte_carlo(
+        projections={},
+        package_utility={},
+        mc_route_ids=["R1"],
+        seed=1,
+        input_snapshot_id="SNAP",
+        selected_route_id="R1",
+        generated_at="2026-09-20T00:00:00Z",
+    )
+    assert adaptive_mc_off_output["execution_state"] == "NOT_RUN"
+
+    proof = _valid_proof(monte_carlo=adaptive_mc_off_output)
+    qa = validate_v12_decision_semantics(proof, serious_decision_required=True)
+
+    assert qa["status"] == "PASS"
+    assert qa["canonical_v12_compliant"] is True
+    assert qa["mc_execution_state"] == "NOT_RUN"
+    assert not qa["failures"]
 
 
 def test_Z_time_budget_exhaustion_cannot_replace_mandatory_report():

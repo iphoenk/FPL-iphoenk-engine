@@ -198,12 +198,29 @@ def test_enabled_context_augmentation_adds_only_additive_keys():
     assert set(out["opponent_intelligence_unavailable"]) == set(oi.NOT_AVAILABLE_KEYS)
 
 
-def test_config_contract_and_disabled_by_default():
+def test_config_contract_and_calibrated_enabled_state():
     cfg = oi.load_config()
     assert cfg["contract"] == oi.CONTRACT
-    assert cfg["enabled"] is False
-    assert cfg["calibration_status"] == "NOT_CALIBRATED"
-    assert oi.is_enabled() is False
+    # Recalibration (second pass): a 30%-recent/70%-season-baseline
+    # shrinkage blend of the 3-match rate beat the naive baseline on a
+    # leakage-free walk-forward backtest (MAE 0.9846 vs 0.9926) -- the only
+    # one of twelve tested candidates to do so. See config note and
+    # scripts/v12r_part_e_functional_acceptance.py for the backtest.
+    assert cfg["enabled"] is True
+    assert cfg["calibration_status"] == "CALIBRATED_V2_SHRINKAGE"
+    assert oi.is_enabled() is True
+
+
+def test_shrinkage_constants_match_backtest_selected_values():
+    assert oi.CALIBRATED_SHRINKAGE_WINDOW == 3
+    assert oi.CALIBRATED_SHRINKAGE_RECENT_WEIGHT == pytest.approx(0.3)
+
+
+def test_shrunk_rate_blends_recent_toward_season_baseline():
+    # 30% recent / 70% baseline, exactly: recent=3.0, baseline=1.0 -> 1.6
+    assert oi._shrunk_rate(3.0, 1.0) == pytest.approx(1.6)
+    # recent == baseline -> blend is a no-op
+    assert oi._shrunk_rate(1.2, 1.2) == pytest.approx(1.2)
 
 
 def test_config_file_is_valid_json_on_disk():

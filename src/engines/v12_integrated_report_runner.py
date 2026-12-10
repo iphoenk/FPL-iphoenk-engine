@@ -8002,6 +8002,154 @@ def refresh_mini_league_only_state(
     return refreshed
 
 
+def run_public_universe(
+    *,
+    runtime_data_root: Path,
+    report_slot: str,
+) -> dict[str, Any]:
+    """BARATAYUDA V12-R PUBLIC_UNIVERSE capability (mandate Section 4).
+
+    Independent, read-only execution path over the full canonical
+    player/club universe, reusing the exact same canonical building blocks
+    run_deep() uses for its own public-universe stages
+    (_official_payload, build_team_strength, load_v6_analytics_foundation,
+    build_player_projections, attach_official_role_evidence,
+    attach_tactical_role_scores, _analytics_production_acceptance, and the
+    Part B universe-workload/rotation-intelligence module). It never reads
+    or requires OUR15, private owner-team identity, bank balance, or free
+    transfers -- this is the PUBLIC_UNIVERSE capability the mandate
+    requires: public-universe and position-specific-ranking analysis must
+    not be blocked by missing private authentication.
+
+    Deliberately additive and separate from run_deep(), which is left
+    unchanged and keeps its own existing fail-closed behavior for
+    OUR15-dependent, owner-scoped sections (ALL15_MATERIALIZATION,
+    personalized lineup optimization, transfer legality, bank, free
+    transfers). A prior audit pass found run_deep()'s OUR15 stage has
+    roughly 20 downstream call sites across its own >2,500-line body;
+    threading conditional degradation through all of them in place was
+    judged too large and risky to attempt safely in one pass (see
+    docs/baratayuda/v12r-final-delivery-to-owner.md item 11). This function
+    instead promotes the already-real-data-proven, read-only evaluation
+    harness in scripts/v12r_real_v6_gw15_shadow_evaluation.py into a
+    tested, importable, production entry point -- delivering the
+    mandate's PUBLIC_UNIVERSE independence requirement without touching
+    run_deep()'s own OWNER_TEAM / FULL_DECISION control flow at all.
+
+    Returns canonical player/club counts, planning GW, per-player
+    projections with role/tactical attachments, six-GW/20-club historical
+    tactical coverage, and the Part B universe workload/rotation
+    intelligence bundle (honoring its own production config -- never
+    force-enabled here). Anything this capability cannot verify is
+    reported explicitly (UNKNOWN / None), never fabricated.
+    """
+    official = _official_payload(runtime_data_root)
+    bootstrap = official["bootstrap"]
+    fixtures = official["fixtures"]
+    planning_gw = _planning_gw(bootstrap)
+
+    strength = build_team_strength(bootstrap, fixtures)
+    foundation = require_match_foundation(
+        load_v6_analytics_foundation(
+            runtime_data_root,
+            bootstrap=bootstrap,
+            planning_gw=planning_gw,
+            strength=strength or {},
+        )
+    )
+    match_rows = foundation.get("player_match_rows") or []
+
+    projections = build_player_projections(
+        bootstrap,
+        strength or {},
+        planning_gw,
+        foundation.get("historical_prior") or {},
+        player_features_payload=foundation.get("player_features_payload") or {},
+        player_match_rows=match_rows,
+        opponent_history_rows=foundation.get("opponent_history_rows") or [],
+        opponent_history_scope=foundation.get("opponent_history_scope"),
+        official_fixtures=fixtures,
+    )
+    attach_official_role_evidence(projections, bootstrap, set_piece_notes=None)
+    attach_tactical_role_scores(projections, planning_gw, team_strength=strength or {})
+
+    history_acceptance, _analytics_acceptance = _analytics_production_acceptance(
+        runtime_data_root=runtime_data_root,
+        official=official,
+        rows=[],
+        captain_surface={},
+        target_planning_gw=planning_gw,
+        report_slot=report_slot,
+        calibration_diagnostic=foundation.get("pstart_walk_forward_diagnostic"),
+    )
+    tactical_coverage = (history_acceptance.get("retrospective_context") or {}).get(
+        "all_clubs_tactical_coverage"
+    )
+
+    # BARATAYUDA V12-R Part B: universe-wide workload/rotation intelligence.
+    # Mirrors run_deep()'s own wiring exactly -- same is_enabled() gate (the
+    # shipped config stays disabled: false / NOT_CALIBRATED; this function
+    # does not force it on), same try/except around competitive_load.build()
+    # (confirmed structurally disjoint from V6 -- it can legitimately fail),
+    # and no rotation-news context (public-universe has no personalized
+    # news-scan binding).
+    from src.engines.v12_universe_workload_rotation_intelligence import (
+        build_universe_workload_rotation_intelligence,
+        is_enabled as _workload_rotation_intelligence_enabled,
+    )
+    selection_evidence_by_element: dict[int, dict[str, Any]] = {}
+    competitive_load_snapshot = None
+    if _workload_rotation_intelligence_enabled():
+        from src.engines.v12_player_minutes import build_player_selection_evidence
+
+        try:
+            from src.engines.competitive_load import (
+                build as _build_competitive_load_snapshot,
+            )
+
+            competitive_load_snapshot = _build_competitive_load_snapshot()
+        except Exception:
+            competitive_load_snapshot = None
+        match_rows_by_player: dict[int, list[dict[str, Any]]] = {}
+        for row in match_rows:
+            if not isinstance(row, Mapping):
+                continue
+            pid = int(row.get("element") or row.get("player_id") or -1)
+            if pid > 0:
+                match_rows_by_player.setdefault(pid, []).append(dict(row))
+        for element_row in bootstrap.get("elements") or []:
+            if not isinstance(element_row, Mapping):
+                continue
+            pid = int(element_row.get("id") or 0)
+            if pid > 0:
+                selection_evidence_by_element[pid] = build_player_selection_evidence(
+                    element_row, match_rows_by_player.get(pid, []),
+                )
+    universe_workload_rotation_intelligence = build_universe_workload_rotation_intelligence(
+        bootstrap=bootstrap,
+        report_slot=report_slot,
+        competitive_load_snapshot=competitive_load_snapshot,
+        tactical_coverage=tactical_coverage if isinstance(tactical_coverage, Mapping) else None,
+        rotation_news_by_element={},
+        selection_evidence_by_element=selection_evidence_by_element,
+    )
+
+    return {
+        "execution_capability": "PUBLIC_UNIVERSE",
+        "contract": "V12R_PUBLIC_UNIVERSE_V1",
+        "report_slot": report_slot,
+        "planning_gw": planning_gw,
+        "canonical_player_universe_size": len(bootstrap.get("elements") or []),
+        "canonical_club_universe_size": len(bootstrap.get("teams") or []),
+        "projections": projections,
+        "historical_tactical_coverage": tactical_coverage,
+        "history_acceptance_status": history_acceptance.get("status"),
+        "universe_workload_rotation_intelligence": universe_workload_rotation_intelligence,
+        "owner_team_capability": "NOT_REQUESTED",
+        "requires_private_authentication": False,
+    }
+
+
 def run_deep(
     *,
     runtime_data_root: Path,

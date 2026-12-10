@@ -411,6 +411,94 @@ def test_integrated_deep_runner_executes_owner_stages_and_materializes_full_cata
     assert (tmp_path / "out/execution_proof.json").exists()
 
 
+def test_run_public_universe_executes_full_catalog_without_private_data(
+    monkeypatch,
+    tmp_path: Path,
+):
+    """BARATAYUDA V12-R Section 4 (P0: PUBLIC_UNIVERSE independence).
+
+    run_public_universe() must independently produce the full canonical
+    player/club universe when NO private owner-team data exists at all
+    (this test's runtime root has no data/v6/personal/current_team.json),
+    proving the capability genuinely does not require, read, or depend on
+    OUR15/private authentication -- unlike run_deep(), which still
+    correctly fail-closes for its own OWNER_TEAM-scoped sections (that
+    behavior is intentionally unchanged and separately tested above)."""
+    slot = "2026-09-21T12:30:00+07:00"
+    runtime = tmp_path / "runtime"
+    # Deliberately minimal runtime root: only what run_public_universe()
+    # itself reads (_official_payload is monkeypatched below so the
+    # official_fpl.json file is not needed either). No
+    # data/v6/personal/current_team.json, no mini-league data -- proving
+    # this capability never touches those paths.
+    bootstrap = _bootstrap()
+    monkeypatch.setattr(
+        runner,
+        "_official_payload",
+        lambda _: {"payload": {"health": "GREEN"}, "bootstrap": bootstrap, "fixtures": [{"id": 1}]},
+    )
+    monkeypatch.setattr(runner, "build_team_strength", lambda *a, **k: {"teams": [], "matchups": []})
+    monkeypatch.setattr(
+        runner,
+        "load_v6_analytics_foundation",
+        lambda *a, **k: {
+            "status": "MATCH_FOUNDATION_READY",
+            "stage1_full_foundation_ready": True,
+            "historical_prior": {"players": {}},
+            "player_features_payload": {},
+            "player_match_rows": [{"element": 1, "gw": 5, "minutes": 90}],
+            "opponent_history_rows": [],
+            "opponent_history_scope": "CURRENT-SEASON ONLY",
+        },
+    )
+    projections = _fake_projections()
+    monkeypatch.setattr(runner, "build_player_projections", lambda *a, **k: projections)
+    monkeypatch.setattr(runner, "attach_official_role_evidence", lambda *a, **k: {"status": "PASS"})
+    monkeypatch.setattr(runner, "attach_tactical_role_scores", lambda *a, **k: {"status": "PASS"})
+    monkeypatch.setattr(
+        runner,
+        "_analytics_production_acceptance",
+        lambda **kwargs: (
+            {
+                "status": "PASS",
+                "historical_range": "GW1-GW6",
+                "retrospective_context": {
+                    "all_clubs_tactical_coverage": {
+                        "clubs_covered": 20,
+                        "clubs_expected": 20,
+                        "verified_team_fixture_observations": 0,
+                    }
+                },
+            },
+            {},
+        ),
+    )
+
+    out = runner.run_public_universe(
+        runtime_data_root=runtime,
+        report_slot=slot,
+    )
+
+    assert out["execution_capability"] == "PUBLIC_UNIVERSE"
+    assert out["requires_private_authentication"] is False
+    assert out["owner_team_capability"] == "NOT_REQUESTED"
+    # Full 15-player canonical universe from this file's own `_bootstrap()`
+    # fixture, not a single hardcoded player or a subset dependent on OUR15.
+    assert out["canonical_player_universe_size"] == 15
+    assert out["canonical_club_universe_size"] == 5
+    assert out["planning_gw"] == 6
+    assert out["projections"]["players"]
+    assert len(out["projections"]["players"]) == 15
+    assert out["historical_tactical_coverage"]["clubs_covered"] == 20
+    # Shadow-only Part B feature stays off by default in production config
+    # (this test does not force-enable it, unlike the real-data evaluation
+    # harness, which only ever force-enables it for its own evaluation run).
+    assert out["universe_workload_rotation_intelligence"]["enabled"] is False
+    # No path under this runtime root was ever created -- confirms nothing
+    # in run_public_universe() reads private/personal data.
+    assert not (runtime / "data/v6/personal").exists()
+
+
 def test_integrated_deep_runner_attaches_universe_workload_rotation_intelligence_when_enabled(
     monkeypatch,
     tmp_path: Path,

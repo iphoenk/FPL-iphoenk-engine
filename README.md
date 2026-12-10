@@ -252,7 +252,9 @@
 
 - **C/VC & evidence presentation integrity (12 Oct 2026):** S06/S08/S19 captain and vice identities must agree before READY_FULL; S02 labels numeric model estimates separately from unavailable exact-slot full-history and P(start) acceptance. S15 cross-section quality now uses the canonical PASS/FULL acceptance vocabulary. ChatGPT native visual 22/22 remains a separate user-visible acceptance gate, not established by embedded HTML/CSS or Markdown QA.
 
-> **Last runtime/documentation sync:** `2026-12-09T15:47:31+07:00`
+> **Last runtime/documentation sync:** `2026-12-10T22:03:00+07:00`
+
+- **V6 FotMob backfill window unfrozen from static GW1-6 (10 Dec 2026):** `config/v6/source_registry.json`'s `match_details_history` switches from a static, never-advanced `historical_gws` list to `rolling_window_size: 6`; `fotmob_backfill.py::finalized_match_ids()` derives the allowed round set from the provider feed's own most-recently-finished, non-cancelled rounds when no static list is configured. Split out of a mixed V12-R/V6 change to respect the V6 factual/methodology freeze boundary; the static-list path is preserved unchanged for any caller/config that still sets it. Change timestamp: `2026-12-10T22:03:00+07:00`. Documentation sync: UPDATED. Documentation timestamp: `2026-12-10T22:03:00+07:00`.
 
 - **ESPN range-error bound (4 Dec 2026):** If a non-400 range response prevents selection of the daily fallback, recent acquisition stops scanning that cycle rather than repeating a pending date with no new request. One failed request remains visible as partial coverage; the next governed cycle can retry within the existing source budget. Change timestamp: `2026-12-04T05:03:35+07:00`. Documentation sync: UPDATED. Documentation timestamp: `2026-12-04T05:03:35+07:00`.
 

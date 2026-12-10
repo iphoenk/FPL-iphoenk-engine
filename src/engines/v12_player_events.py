@@ -1752,6 +1752,113 @@ def project_player_fixture(
     return _attach_model_evidence(result, model_evidence_binding)
 
 
+SCENARIO_PACKAGE_MODEL_ID = "v12r_phase5_expected_points_scenario_package_v1"
+
+
+def derive_expected_points_scenario_package(
+    projection: Mapping[str, Any],
+) -> dict[str, Any]:
+    """BARATAYUDA V12-R Phase 5 presentation contract, derived read-only.
+
+    This is additive-only: it performs no new statistical modelling and
+    changes no field of ``project_player_fixture``'s own output. It
+    relabels and ranks what that function already computes - the full
+    discrete joint predictive point distribution
+    (``aggregate.quantiles``) and its component breakdown
+    (``components``) - into the explicit output shape BARATAYUDA V12-R
+    Phase 5 requires: expected points, an uncertainty range, a
+    downside/central/upside scenario triple, main supporting factors and
+    main risks.
+
+    BARATAYUDA Phase 5 explicitly requires expected points to be kept
+    distinct from BARATAYUDA ranking score; this function computes no
+    ranking score and does not touch one.
+
+    The downside/central/upside values are the existing P10/P50/P90
+    discrete quantiles already produced by the governed joint predictive
+    PMF (``config/intelligence/player_events.json``'s
+    ``point_distribution.quantiles.probabilities``), not a new
+    mean +/- multiple-of-std approximation - the model honesty gain over
+    a naive scenario split is real, not cosmetic.
+    """
+    aggregate = dict(projection.get("aggregate") or {})
+    quantiles = dict(aggregate.get("quantiles") or {})
+    components = dict(projection.get("components") or {})
+    distribution_completeness = aggregate.get("distribution_completeness")
+
+    def _quantile(key: str) -> float | None:
+        value = quantiles.get(key)
+        return float(value) if value is not None else None
+
+    downside = _quantile("P10")
+    central = _quantile("P50")
+    upside = _quantile("P90")
+    expected_points = aggregate.get("expected_fpl_points")
+
+    ranked_components = sorted(
+        (
+            (name, float(value))
+            for name, value in components.items()
+            if value
+        ),
+        key=lambda item: abs(item[1]),
+        reverse=True,
+    )
+    supporting_factors = [
+        name for name, value in ranked_components if value > 0.0
+    ][:3]
+
+    risks: list[str] = []
+    if distribution_completeness and distribution_completeness != "FULL":
+        risks.append(f"point_distribution_incomplete:{distribution_completeness}")
+    minutes = dict(projection.get("minutes") or {})
+    p_dnp = minutes.get("PDNP")
+    if p_dnp is not None and float(p_dnp) >= 0.15:
+        risks.append("material_non_appearance_probability")
+    defcon = dict((projection.get("events") or {}).get("defcon") or {})
+    sample_quality = defcon.get("sample_quality")
+    if defcon.get("eligible") and sample_quality not in (None, "HIGH", "SUFFICIENT"):
+        risks.append(f"defensive_contribution_sample_quality:{sample_quality}")
+    calibration_hook = dict(projection.get("calibration_hook") or {})
+    if calibration_hook.get("status") == "NO_SETTLED_SAMPLE" or not int(
+        calibration_hook.get("sample_size") or 0
+    ):
+        risks.append("no_settled_calibration_evidence_yet")
+    p_blank = aggregate.get("p_fpl_blank")
+    if p_blank is not None and float(p_blank) >= 0.3:
+        risks.append("material_blank_probability")
+
+    return {
+        "model": SCENARIO_PACKAGE_MODEL_ID,
+        "model_owner": MODEL_OWNER,
+        "source_model": projection.get("model"),
+        "derivation": "READ_ONLY_RELABEL_OF_EXISTING_POINT_DISTRIBUTION_NO_NEW_MODELLING",
+        "expected_points": expected_points,
+        "ranking_score_distinct_from_expected_points": True,
+        "uncertainty_range": {
+            "std": aggregate.get("points_std"),
+            "downside_p10": downside,
+            "upside_p90": upside,
+        },
+        "downside_scenario": downside,
+        "central_scenario": central if central is not None else expected_points,
+        "upside_scenario": upside,
+        "main_supporting_factors": supporting_factors,
+        "main_risks": risks,
+        "quantile_source": (
+            "aggregate.quantiles: governed discrete joint predictive PMF "
+            "(config/intelligence/player_events.json point_distribution.quantiles), "
+            "not a Gaussian mean+/-std approximation"
+        ),
+        "distribution_completeness": distribution_completeness,
+        "calibration_caveat": (
+            "quantiles and tail probabilities are not yet settled-outcome "
+            "calibrated (see calibration_hook); treat as model-internal "
+            "uncertainty, not a validated exact probability"
+        ),
+    }
+
+
 def aggregate_gameweek(
     fixtures: list[Mapping[str, Any]],
     *,

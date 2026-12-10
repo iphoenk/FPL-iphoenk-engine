@@ -12,6 +12,7 @@ from src.engines.v12_model_evidence import (
 from src.engines.v12_player_events import (
     aggregate_gameweek,
     build_posterior_rates,
+    derive_expected_points_scenario_package,
     load_event_config,
     project_player_fixture,
 )
@@ -1176,3 +1177,82 @@ def test_C8_stage2_dynamic_fdr_exposes_governed_tactical_inputs():
     assert evidence["opponent_coach_formation_style"] is not None
     assert evidence["venue"] == "HOME"
     assert evidence["missing_evidence_is_explicit_not_neutral"] is True
+
+
+# --- BARATAYUDA V12-R Phase 5: expected-points scenario package ---------
+
+
+@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda row: row["name"])
+def test_D1_scenario_package_is_read_only_relabel_of_existing_projection(case):
+    """The scenario package must never alter project_player_fixture's own
+    output - re-running the projection after deriving the package must be
+    byte-identical to re-running it before."""
+    before = _project(case)
+    package = derive_expected_points_scenario_package(before)
+    after = _project(case)
+    assert before == after
+    assert package["source_model"] == before["model"]
+    assert package["expected_points"] == before["aggregate"]["expected_fpl_points"]
+
+
+@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda row: row["name"])
+def test_D2_scenario_triple_matches_governed_p10_p50_p90_quantiles(case):
+    projection = _project(case)
+    package = derive_expected_points_scenario_package(projection)
+    quantiles = projection["aggregate"]["quantiles"]
+    assert package["downside_scenario"] == quantiles.get("P10")
+    assert package["upside_scenario"] == quantiles.get("P90")
+    if "P50" in quantiles:
+        assert package["central_scenario"] == quantiles["P50"]
+
+
+@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda row: row["name"])
+def test_D3_scenario_triple_is_non_decreasing(case):
+    """Downside <= central <= upside must hold for every golden case -
+    a monotonicity sanity check on top of the governed quantile function,
+    not a new one."""
+    projection = _project(case)
+    package = derive_expected_points_scenario_package(projection)
+    downside, central, upside = (
+        package["downside_scenario"],
+        package["central_scenario"],
+        package["upside_scenario"],
+    )
+    if None not in (downside, central, upside):
+        assert downside <= central <= upside
+
+
+def test_D4_ranking_score_is_explicitly_not_computed():
+    projection = _project(_case("nailed_attacking_mid"))
+    package = derive_expected_points_scenario_package(projection)
+    assert package["ranking_score_distinct_from_expected_points"] is True
+    assert "ranking_score" not in package
+    assert "baratayuda_score" not in package
+
+
+def test_D5_zero_minutes_case_flags_non_appearance_risk_and_no_supporting_factors():
+    projection = _project(_case("dnp_zero_minutes"))
+    package = derive_expected_points_scenario_package(projection)
+    assert any(
+        risk.startswith("material_non_appearance_probability")
+        for risk in package["main_risks"]
+    )
+    assert package["main_supporting_factors"] == []
+
+
+def test_D6_supporting_factors_are_ranked_by_magnitude_and_capped_at_three():
+    projection = _project(_case("nailed_attacking_mid"))
+    package = derive_expected_points_scenario_package(projection)
+    factors = package["main_supporting_factors"]
+    assert len(factors) <= 3
+    components = projection["components"]
+    magnitudes = [components[name] for name in factors]
+    assert magnitudes == sorted(magnitudes, reverse=True)
+    assert all(value > 0.0 for value in magnitudes)
+
+
+def test_D7_calibration_caveat_present_when_no_settled_metrics():
+    projection = _project(_case("nailed_attacking_mid"))
+    package = derive_expected_points_scenario_package(projection)
+    assert "no_settled_calibration_evidence_yet" in package["main_risks"]
+    assert package["calibration_caveat"]

@@ -22,7 +22,7 @@ than absent.
 
 | BARATAYUDA 6.x | Subject | Status | Evidence |
 |---|---|---|---|
-| 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and confirmed correct against one real caller, production wiring UNVERIFIED (see correction below) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against the V6 official-history shadow bridge — the literal-absence framing from the first pass did not survive that trace |
+| 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and traced end-to-end through the live production path (see corrections below, including one residual dataset-format confidence caveat) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`, `v12_analytics_foundation.py`, `source_native.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against both the V6 official-history shadow bridge and the live production report path — the literal-absence framing from the first pass did not survive that trace |
 | 6.2 | Position and Role Intelligence | EXISTS, NOT RE-VERIFIED | `v12_tactical_role.py`, `v12_position_probability_components.py`, `config/intelligence/tactical_role_canonical.json`, `config/intelligence/tactical_role_context.json` |
 | 6.3 | Set-Piece Intelligence | EXISTS, NOT RE-VERIFIED | `src/models/official_role_evidence.py` has explicit `_set_piece_role()` and `_penalty_role()` functions |
 | 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
@@ -86,6 +86,43 @@ official-history shadow bridge). Whether the live production path actually
 uses it this way is unverified, not absent.** This replaces the earlier
 "confirmed absent" framing for 6.1, which was true only at the level of
 literal phrase-matching and did not hold up under a semantic trace.
+
+### Further trace: the live production path, specifically
+
+Followed the call chain one step further, from the real report-generation
+entrypoint down to raw source data:
+
+`v12_integrated_report_runner.py` calls
+`historical_projection.build(player_match_rows=foundation["player_match_rows"])`
+→ `foundation` comes from `v12_analytics_foundation.py::load_v6_analytics_foundation()`,
+whose `player_match_rows` is read straight from
+`data/v6/normalized/sources/{source_id}.json`'s `record_groups.player_matches`
+→ which, per `src/runtime_v6/domains/acquisition/source_native.py`, is built
+by iterating **every row** of the `merged_gw` dataset (one of two named
+candidate sources: `official_fpl` and `vaastav_fpl`, the latter literally
+named for the well-known public `vaastav/Fantasy-Premier-League` community
+dataset whose per-gameweek `merged_gw` export is a full-universe cross join —
+one row per player per gameweek regardless of involvement, minutes=0 for
+anyone not involved) with no minutes- or involvement-based filter visible in
+the row-construction loop itself.
+
+This is the same `V6_NORMALIZED_PLAYER_MATCH_ROWS` contract
+`build_player_selection_evidence()` is labeled for, confirming the live
+production path and the already-verified V6 official-history bridge draw on
+the same shape of data, not two different (one DNP-inclusive, one
+appearance-only) sources.
+
+**Confidence caveat, stated plainly:** this conclusion rests on (a) directly
+reading the row-construction code with no appearance-only filter observed,
+(b) the test suite's own naming confirming the `vaastav_fpl`/`merged_gw`
+dataset identity, and (c) general background knowledge of that specific
+public dataset's known full-universe-per-gameweek format — not a literal
+byte-level inspection of a real `merged_gw` CSV file in this sandbox (none is
+present in the repo to inspect directly). **Updated 6.1 status: the
+mechanism is now traced end-to-end through the live production path and
+found consistent with BARATAYUDA's required separation, with the residual
+uncertainty being a reasonable-confidence inference about an external
+dataset's format rather than an unresolved code-path question.**
 
 ## Immediate, honest conclusion
 

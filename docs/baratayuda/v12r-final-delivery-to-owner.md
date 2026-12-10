@@ -144,15 +144,21 @@ claimed.**
 2. **TRIGGER / NATURAL PRODUCTION verification** — requires the owner's own
    observation of the live deployment over real elapsed time (at least three
    genuine due occurrences). No sandbox can substitute for this.
-3. **6.1 last-three-appearances vs last-three-fixtures separation — production
-   wiring unverified, not absent (corrected finding).** A deeper trace this
-   pass found the actual mechanism already exists and is proven correct
-   against a real caller (`build_player_selection_evidence()`'s last-three-
-   rows logic, fed DNP-inclusive rows by the V6 official-history shadow
-   bridge) — the earlier "confirmed absent" conclusion was a literal keyword
-   search that didn't survive a semantic read. What remains open is whether
-   the *live production* DEEP/PRICE path feeds this same function the same
-   way; that was not traced to completion this pass.
+3. **6.1 last-three-appearances vs last-three-fixtures separation — traced
+   end-to-end, not absent (corrected finding, twice).** First correction: the
+   mechanism (`build_player_selection_evidence()`'s last-three-rows logic)
+   already exists and is proven correct against the V6 official-history
+   shadow bridge — the original "confirmed absent" was a literal keyword
+   search that didn't survive a semantic read. Second correction, tracing one
+   step further: the live production path (`v12_integrated_report_runner.py`
+   → `historical_projection.build()` → `v12_analytics_foundation.py` →
+   `source_native.py`'s `merged_gw`-sourced rows) feeds the same function the
+   same `V6_NORMALIZED_PLAYER_MATCH_ROWS` contract, with no appearance-only
+   filter visible in the row construction. Residual uncertainty: this rests
+   partly on recognizing `vaastav_fpl`/`merged_gw` as a known public
+   dataset's full-universe-per-gameweek export format, not a byte-level
+   inspection of an actual CSV in this sandbox — a reasonable-confidence
+   inference, not a certainty.
 4. **6.6 coach pattern layer and press-conference ingestion** — raw evidence
    exists, longitudinal pattern layer and press-conference ingestion do not.
 5. **Set-piece intelligence, tactical matchup, decision-quality regression

@@ -21,10 +21,12 @@ from src.engines.v12_player_events import (
 )
 from src.engines.v12_player_minutes import estimate_player_minutes
 from src.engines.v12_position_probability_components import (
+    _current_verified_set_piece_duty,
     _gk_save_pmf_from_model,
     _gk_sot_save_model,
     _set_piece_process,
     build_dynamic_matchup_vector,
+    enhance_fixture_projection,
     convolve_point_distributions,
     estimate_live_threshold_probability,
     scoreline_clean_sheet_probabilities,
@@ -1124,6 +1126,123 @@ def test_C6_stage2_set_piece_chain_is_probabilistic_not_hardcoded():
     assert process["P_goal_chain"] > 0.0
     assert process["taker_uncertainty_probabilistic"] is True
     assert process["hardcoded_taker"] is False
+
+
+def test_C6b_set_piece_process_without_official_player_has_no_duty_fact():
+    # Backward compatible: omitting the new optional official_player
+    # argument entirely must behave exactly as before.
+    process = _set_piece_process({}, {"lambda_set_piece90": 0.05})
+    assert process["current_verified_taker_duty"] is None
+
+
+def test_C6c_current_verified_taker_duty_is_categorical_not_a_probability():
+    # BARATAYUDA V12-R Part D: the official bootstrap's current
+    # penalties/corners/direct-free-kick order is a verified fact, but it
+    # must never be converted into a fabricated probability or coefficient.
+    duty = _current_verified_set_piece_duty(
+        {
+            "penalties_order": 1,
+            "corners_and_indirect_freekicks_order": 2,
+            "direct_freekicks_order": None,
+        }
+    )
+    assert duty["penalty_duty"] == "FIRST_CHOICE"
+    assert duty["corner_indirect_fk_duty"] == "SECOND_CHOICE"
+    assert duty["direct_fk_duty"] == "NOT_LISTED"
+    assert duty["is_probability"] is False
+    assert duty["numerically_applied_to_lambda"] is False
+    assert duty["source"] == "OFFICIAL_FPL_BOOTSTRAP"
+
+
+def test_C6d_duty_order_classification_bounds_and_bad_input():
+    assert _current_verified_set_piece_duty(None) is None
+    duty = _current_verified_set_piece_duty({"penalties_order": "not-a-number"})
+    assert duty["penalty_duty"] == "NOT_LISTED"
+    duty_reserve = _current_verified_set_piece_duty(
+        {"corners_and_indirect_freekicks_order": 5}
+    )
+    assert duty_reserve["corner_indirect_fk_duty"] == "RESERVE_OPTION"
+
+
+def test_C6e_set_piece_process_never_mutates_lambda_from_verified_duty():
+    # Two otherwise-identical calls, one with a FIRST_CHOICE official
+    # taker order and one with none at all, must produce the exact same
+    # posterior_set_piece_goal_rate90 and the exact same P_goal_chain --
+    # proving the verified-duty fact is additive/presentational only and
+    # never feeds back into the numeric chain, matching the mandate's
+    # "do not assign numerical advantages from unverified taker
+    # information" instruction (verified or not).
+    advanced = {
+        "set_piece_event_rate_per_match": 0.55,
+        "set_piece_taker_share": 0.70,
+        "set_piece_target_share": 0.30,
+        "set_piece_shot_given_involved": 0.45,
+        "set_piece_goal_given_shot": 0.20,
+    }
+    goal_process = {"lambda_set_piece90": 0.05}
+    without_duty = _set_piece_process(advanced, goal_process)
+    with_duty = _set_piece_process(
+        advanced, goal_process, official_player={"penalties_order": 1}
+    )
+    assert with_duty["current_verified_taker_duty"]["penalty_duty"] == "FIRST_CHOICE"
+    assert (
+        without_duty["posterior_set_piece_goal_rate90"]
+        == with_duty["posterior_set_piece_goal_rate90"]
+    )
+    assert without_duty["P_goal_chain"] == with_duty["P_goal_chain"]
+
+
+def test_C6f_enhance_fixture_projection_wires_real_official_player_into_set_piece_process():
+    # End-to-end: the real enhance_fixture_projection() call site (used
+    # live by historical_projection.py) must thread the official bootstrap
+    # player row through to the set-piece process's verified-duty fact.
+    base_projection = {
+        "events": {
+            "goals": {"fixture_adjusted_rate90": 0.4},
+            "assists": {"fixture_adjusted_rate90": 0.1},
+            "clean_sheet": {"upstream_probability": 0.3},
+            "defcon": {},
+            "saves": {},
+        }
+    }
+    player = {
+        "element_type": 4,
+        "position": "FWD",
+        "penalties_order": 1,
+        "corners_and_indirect_freekicks_order": None,
+        "direct_freekicks_order": None,
+    }
+    out = enhance_fixture_projection(
+        base_projection,
+        player=player,
+        minutes_projection={
+            "start_probability": 0.9,
+            "bench_probability": 0.05,
+            "cameo_probability": 0.03,
+            "late_cameo_probability": 0.0,
+            "dnp_probability": 0.02,
+            "expected_minutes": 83.0,
+            "starter_minutes_if_start": 90.0,
+            "minutes_std": 6.0,
+            "xmins_distribution": {
+                "distribution": "FINITE_STATE_MINUTES_MIXTURE",
+                "states": [
+                    {"state": "START", "probability": 0.9, "minutes_mean": 90, "minutes_std": 5},
+                    {"state": "CAMEO", "probability": 0.03, "minutes_mean": 20, "minutes_std": 4},
+                    {"state": "LATE_CAMEO", "probability": 0.0, "minutes_mean": 8, "minutes_std": 3},
+                    {"state": "ZERO_MINUTES", "probability": 0.07, "minutes_mean": 0, "minutes_std": 0},
+                ],
+            },
+        },
+        match_rows=[],
+        advanced_current={},
+        contextual_dynamics={},
+        global_calibration={},
+    )
+    duty = out["position_engine"]["set_piece_process"]["current_verified_taker_duty"]
+    assert duty is not None
+    assert duty["penalty_duty"] == "FIRST_CHOICE"
+    assert duty["is_probability"] is False
 
 
 def test_C7_stage2_live_threshold_does_not_force_erlang():

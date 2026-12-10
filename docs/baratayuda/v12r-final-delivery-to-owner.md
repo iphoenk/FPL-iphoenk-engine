@@ -367,6 +367,43 @@ claimed.**
     seven zone-level signals (blocked on a GREEN zone-level source) and
     a quantitative before/after scoring-impact measurement (a Part E
     task).
+13. **Part D: set-piece intelligence (owner mandate, this session) --
+    confirms `build_role_duty_evidence()` is already live and already
+    implements the mandate's FACT/DERIVED/INFERRED separation; adds one
+    small, additive, non-numeric fact rather than rebuilding it.**
+    Tracing the call chain confirmed `build_role_duty_evidence()` runs
+    inside the live `run_deep()` path every time (`v12_stagec_universe_scanner.py`'s
+    scanner ships `feature_default_enabled: true`), but strictly on a
+    `deepcopy()` of the projections with its own governance flags
+    (`internal_material_score_is_candidate_generation_only`,
+    `final_v12_ranking_unchanged`) asserting it never mutates canonical
+    scoring -- a confirmation finding, not new work. Separately
+    confirmed `_set_piece_process()`'s fully probabilistic chain remains
+    permanently `PARTIAL_OR_UNAVAILABLE_FACTUAL_COMPONENTS` in
+    production: none of its five required granular inputs are populated
+    anywhere in the codebase (a second "dormant, not absent" finding,
+    distinct from the function's separate, already-live, backward-looking
+    `lambda_set_piece90` component). Rather than convert the official
+    bootstrap's verified ordinal duty order into a fabricated
+    probability -- which would itself violate "do not assign numerical
+    advantages from unverified taker information" -- this session added
+    a categorical-only `current_verified_taker_duty` fact
+    (`FIRST_CHOICE`/`SECOND_CHOICE`/`RESERVE_OPTION`/`NOT_LISTED`,
+    explicitly flagged `is_probability: False`,
+    `numerically_applied_to_lambda: False`), surfaced additively from
+    `_set_piece_process()` and wired through the real, live
+    `enhance_fixture_projection()` call site using the official player
+    row that function already receives on every call. A direct
+    regression test confirms the new fact never changes the existing
+    probabilistic chain's output (byte-identical
+    `posterior_set_piece_goal_rate90`/`P_goal_chain` with and without
+    it). 5 new tests added to the existing `REQUIRED_FILES` member
+    `tests/test_player_events_posterior_predictive.py`; `BASELINE_TOTAL`
+    1826 -> 1831, reverified. 241 targeted tests green. Still open: the
+    five granular inputs the probabilistic chain needs remain
+    unpopulated codebase-wide (a data-availability gap, not closed here
+    to avoid the same unverified-information risk the mandate warns
+    against).
 
 ## 13. Deployment and rollback references
 

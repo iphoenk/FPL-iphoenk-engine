@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "contract": "V12R_OPPONENT_INTELLIGENCE_V1",
+  "feature_flag": "V12R_OPPONENT_INTELLIGENCE",
+  "enabled": false,
+  "calibration_status": "NOT_CALIBRATED",
+  "last_n_matches_window": 3,
+  "note": "BARATAYUDA V12-R Part C. Additive, feature-flagged, disabled by default in production. Activates the already-existing but dormant BARATAYUDA 6.7 position/role-specific matchup-mechanism interactions in src/engines/v12_position_probability_components.py::build_dynamic_matchup_vector() by supplying, for the first time in the live pipeline, a subset of the exact opponent_* context keys that function's _context_strength() helper looks for. Confirmed finding: historical_projection.py already calls build_dynamic_matchup_vector() live, but the current_context dict it builds never contained any of those keys, so football_mechanism_interactions was always an empty list in production -- the mechanism existed and was wired in, but was never actually triggered. Reuses team_strength.py::recent_team_form() (a pure export of the module's own internal last-N-finished-matches aggregator, no new computation) with an independent 3-match window to derive two genuinely new, bounded [0,1] signals from real official fixture results: opponent_pressure (recent goals-conceded rate vs season defensive baseline) and opponent_shot_volume (recent goals-for rate vs season attacking baseline, a goal-rate-based proxy, not a literal shot count). opponent_transition_weakness is derived the same way from the away-specific recent concession split. The five zone/personnel-specific keys the mechanism also supports (opponent_high_line, opponent_central_cb_weakness, opponent_aerial_weakness, opponent_central_press_weakness, opponent_fullback_vulnerability, opponent_narrow_defence, opponent_set_piece_weakness) require shot-zone/lineup-level match event data (e.g. a GREEN fotmob shotmap/attackingZones/lineup source) not reliably available from the always-on official_fpl bootstrap; these are explicitly returned as UNKNOWN with a reason rather than fabricated, and are left for the owner to decide whether to wire a zone-level source in once one is reliably GREEN. Never computes team-level base strength itself (team_strength.py's own attack/defence indices remain the sole base-strength owner); only supplies position/role-specific mechanism residuals, exactly as build_dynamic_matchup_vector()'s own docstring and the existing P1.3/mechanism-residual code comment in historical_projection.py already separate. Set enabled=true only after real acceptance evidence (BARATAYUDA Part E) is produced; until then this stays a shadow/diagnostic feature even when the flag is flipped on, because calibration_status is NOT_CALIBRATED.",
+  "governance": {
+    "no_base_strength_duplication": true,
+    "base_strength_owner": "src.models.team_strength.build_team_strength",
+    "mechanism_residual_owner": "src.engines.v12_position_probability_components.build_dynamic_matchup_vector",
+    "no_fabricated_coefficients": true,
+    "missing_evidence_is_unknown_not_zero": true,
+    "zone_level_signals_require_a_green_zone_level_source": true,
+    "wired_into_canonical_mean": false,
+    "shadow_only": true,
+    "reuses_existing_mechanisms_only": true,
+    "does_not_replace_or_duplicate_tactical_context_service_or_tactical_matchup": true
+  }
+}

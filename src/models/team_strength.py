@@ -35,6 +35,20 @@ def poisson_pmf(lam: float, goals: int) -> float:
     return math.exp(-lam) * (lam ** goals) / math.factorial(goals)
 
 
+def recent_team_form(fixtures: list[dict[str, Any]], team_id: int, window: int) -> dict[str, float]:
+    """Public wrapper over the canonical last-N-finished-matches aggregator.
+
+    Exposed so other modules (e.g. BARATAYUDA Part C opponent intelligence)
+    can reuse the exact same "last N actual matches" computation this module
+    already performs for its own recent-form blending, with an independently
+    chosen window (e.g. 3, for a literal last-three-matches read), rather
+    than re-deriving a parallel definition of "recent form" from fixtures.
+    Behavior is identical to the module's internal use of this aggregator;
+    this is a pure additive export, not a new computation.
+    """
+    return _team_recent(fixtures, team_id, window)
+
+
 def _team_recent(fixtures: list[dict[str, Any]], team_id: int, window: int) -> dict[str, float]:
     rows = []
     for fixture in fixtures:

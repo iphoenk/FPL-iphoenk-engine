@@ -8211,6 +8211,7 @@ def run_deep(
                     availability_evidence_by_player
                 ),
                 availability_evidence_cutoff_at=report_slot,
+                official_fixtures=fixtures,
             )
 
         def _stage2_projection_with_cache() -> dict[str, Any]:

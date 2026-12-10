@@ -333,8 +333,42 @@ claimed.**
     step, not yet done:** make the OUR15 stage non-fatal inside `run_deep()`
     itself, with each downstream `owned`-dependent section degrading
     explicitly instead of aborting the whole report.
+12. **Part C: opponent intelligence (owner mandate, this session) --
+    activates a previously dormant 6.7 mechanism, does not build a
+    parallel engine.** Confirmed by direct execution (not inspection
+    alone) that `build_dynamic_matchup_vector()`'s position/role x
+    opponent-vulnerability residual layer (`football_mechanism_interactions`)
+    has always returned an empty list in production: `historical_projection.py`
+    never populated the exact `opponent_*` context keys that function's
+    `_context_strength()` helper reads. `src/engines/v12_opponent_intelligence.py`
+    reuses `team_strength.py`'s own existing last-N-finished-matches
+    aggregator (via a new pure export, `recent_team_form()`, verified
+    byte-identical to the function it wraps) to derive two bounded, real
+    signals from official fixture results -- `opponent_pressure` and
+    `opponent_shot_volume` (explicitly a goal-rate proxy, not a shot
+    count) -- plus `opponent_transition_weakness`. The seven remaining
+    zone/personnel-specific keys are explicitly `None` with a stated
+    reason (need a GREEN zone-level source such as fotmob's shotmap;
+    this session's own real V6 snapshot confirmed fotmob is
+    AMBER/STALE_CACHE) -- not fabricated. Wired additively into
+    `historical_projection.py::build()` via a new optional
+    `official_fixtures` parameter (default `None`); confirmed by direct
+    regression test to be fully backward compatible (byte-identical
+    output when omitted or when the new, disabled-by-default feature
+    flag is off) and, once enabled, to genuinely activate the mechanism
+    end-to-end through the real function, not a reimplementation. Never
+    duplicates `team_strength.py`'s base attack/defence strength, and
+    deliberately does not resurrect the separate, non-live
+    `tactical_context_service.py`/`tactical_matchup.py`/`prediction_service.py`
+    chain. 13 new tests (9 + 4, two new files), both admitted to
+    `REQUIRED_FILES` from creation; `BASELINE_TOTAL` 1813 -> 1826,
+    reverified. Full targeted suite (232 tests) green; one unrelated
+    pre-existing failure confirmed via `git stash`. Still open: the
+    seven zone-level signals (blocked on a GREEN zone-level source) and
+    a quantitative before/after scoring-impact measurement (a Part E
+    task).
 
-## 12. Deployment and rollback references
+## 13. Deployment and rollback references
 
 Nothing deployed or activated this pass. The two code changes are:
 

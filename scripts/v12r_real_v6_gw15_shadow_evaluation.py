@@ -102,6 +102,7 @@ def main(runtime_root: Path, report_slot: str) -> dict:
         player_match_rows=match_rows,
         opponent_history_rows=foundation.get("opponent_history_rows") or [],
         opponent_history_scope=foundation.get("opponent_history_scope"),
+        official_fixtures=fixtures,
     )
     attach_official_role_evidence(projections, bootstrap, set_piece_notes=None)
     attach_tactical_role_scores(projections, planning_gw, team_strength=strength or {})

@@ -159,23 +159,35 @@ claimed.**
    dataset's full-universe-per-gameweek export format, not a byte-level
    inspection of an actual CSV in this sandbox — a reasonable-confidence
    inference, not a certainty.
-4. **6.6 coach pattern layer — corrected this session: not absent, frozen.**
+4. **6.6 coach pattern layer — corrected, then unfrozen, this session.**
    `v12_gw1_gw6_history_context.py::_manager_role_longitudinal()` and
    `_all_clubs_tactical_coverage()` are a real, substantial, all-20-club
    longitudinal pattern layer (manager-change events, formation-change
    events, per-player role-slot persistence) that runs on every live report.
-   But `build_retrospective_context()` hardcodes `gw_ids = list(range(1, 7))`,
-   and `config/v6/source_registry.json`'s `historical_gws` is still literally
-   `[1,2,3,4,5,6]` — the whole mechanism is frozen to the early-season GW1-6
-   window it was built for (also narrowed to one hardcoded club, Chelsea,
-   team_id 6) and was never extended as the season advanced. The remaining
-   construction need is narrower than originally thought: generalize the
-   frozen window into a rolling/current one and decouple it from the single
-   hardcoded focus club, rather than build a pattern layer from scratch.
-   Press-conference ingestion remains genuinely, fully absent — no
-   acquisition source for it exists anywhere, and extending it needs a real
-   verified source, which is an owner decision (which feed/API), not
-   something to fabricate.
+   It was frozen to a one-time GW1-6 window (both the builder's hardcoded
+   `gw_ids = list(range(1, 7))` and the acquisition config's static
+   `historical_gws: [1,2,3,4,5,6]`), never extended as the season advanced.
+   Per owner direction, this has now been generalized to a rolling window:
+   `build_retrospective_context()` takes an optional `historical_gws`
+   (derived from the already-dynamic season-to-date list the live report
+   already computes) and `rolling_window_size` (default 6, preserving the
+   existing 6-GW scope); the acquisition layer's `finalized_match_ids()`
+   now derives its allowed-GW set from the provider feed's own
+   most-recently-finished rounds when no static list is configured; the
+   live production config was switched accordingly. Backward compatible —
+   omitting the new parameter preserves the exact legacy GW1-6 behavior.
+   Two new tests added, governance `BASELINE_TOTAL` updated 1791→1793 and
+   reverified, full existing suite for touched modules re-run green (one
+   unrelated pre-existing failure confirmed via `git stash`). Deliberately
+   left out of scope: the Chelsea-specific `focus_team` narrative spotlight
+   section (cosmetic, separate from the pattern layer itself, which was
+   never actually restricted to one club), and a separate frozen
+   `historical_range == "GW1-GW6"` literal check found in passing in the
+   *official full-season coverage gate* (a different subsystem) — flagged
+   for the owner's awareness, not touched alongside this change.
+   Press-conference ingestion remains genuinely, fully absent and BLOCKED
+   per owner direction — no acquisition source exists, and none was
+   fabricated.
 5. **6.5 Opponent Intelligence — confirmed NOT wired into live scoring.**
    Updated after this document was first written: `tactical_context_service.py`
    has no caller anywhere in the live report-generation import graph (it only

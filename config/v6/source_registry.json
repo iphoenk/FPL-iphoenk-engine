@@ -429,14 +429,7 @@
       ],
       "match_details_history": {
         "enabled": true,
-        "historical_gws": [
-          1,
-          2,
-          3,
-          4,
-          5,
-          6
-        ],
+        "rolling_window_size": 6,
         "priority_native_team_ids": [
           8455
         ],

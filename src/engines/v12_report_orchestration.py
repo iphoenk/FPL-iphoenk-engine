@@ -4402,8 +4402,14 @@ def _render_deep_visible_contract_lines(
             sources = context.get("source_health") or {}
             u = sources.get("understat") or {}
             f = sources.get("fotmob") or {}
+            window_gws = context.get("historical_gws") or []
+            window_label = (
+                f"GW{min(window_gws)}-GW{max(window_gws)}"
+                if isinstance(window_gws, list) and window_gws
+                else "GW1-GW6"
+            )
             lines.append(
-                "GW1-GW6 VERIFIED CONTEXT: official player universe "
+                f"{window_label} VERIFIED CONTEXT: official player universe "
                 f"{context.get('official_players_in_universe')}; official slots "
                 f"{context.get('official_gw_slots_present')}/"
                 f"{context.get('expected_official_gw_slots')}; "
@@ -4423,7 +4429,7 @@ def _render_deep_visible_contract_lines(
                 f"FotMob raw={f.get('source_records', 'UNVERIFIED')} "
                 f"verified={f.get('verified_source_identity_rows', 'UNVERIFIED')} "
                 f"eligible={f.get('eligible_verified_rows', 'UNVERIFIED')} "
-                f"GW1-GW6 scoped={f.get('historical_scope_rows', 'UNVERIFIED')} "
+                f"{window_label} scoped={f.get('historical_scope_rows', 'UNVERIFIED')} "
                 f"consumed={f.get('consumed_rows', 'UNVERIFIED')} "
                 f"gate={f.get('source_gate', 'UNVERIFIED')} "
                 f"rejected={_compact(f.get('rejected_reasons') or {})}. "

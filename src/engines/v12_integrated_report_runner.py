@@ -1365,6 +1365,11 @@ def _analytics_production_acceptance(
             # This advisory cutoff is not a GW historical predeadline witness.
             observation_cutoff_at=prefetch.get("generated_at"),
             tactical_observation=observation,
+            # Roll the 6-GW advisory window forward with the season instead
+            # of pinning it to GW1-6: derive it from the same dynamically
+            # computed historical_gws already used for the official coverage
+            # gate above, rather than the function's own GW1-6 default.
+            historical_gws=historical_gws if isinstance(historical_gws, list) else None,
         )
     else:
         history["retrospective_context"] = {

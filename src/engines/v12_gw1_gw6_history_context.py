@@ -1051,6 +1051,21 @@ def _all_clubs_tactical_coverage(
     }
 
 
+def _default_rolling_window(historical_gws: Sequence[int] | None, window_size: int) -> list[int]:
+    """Compute a trailing window ending at the latest finalized historical GW.
+
+    Falls back to the legacy GW1..6 window only when no dynamic historical-GW
+    list is supplied, preserving the exact pre-existing behavior for any
+    caller that does not pass one.
+    """
+    finalized = sorted({int(v) for v in historical_gws or [] if int(v) > 0})
+    if not finalized:
+        return list(range(1, window_size + 1))
+    end = finalized[-1]
+    start = max(1, end - window_size + 1)
+    return [gw for gw in range(start, end + 1) if gw in set(finalized)] or list(range(start, end + 1))
+
+
 def build_retrospective_context(
     *,
     bootstrap: Mapping[str, Any],
@@ -1063,8 +1078,22 @@ def build_retrospective_context(
     focus_team_id: int = 6,
     focus_player_ids: Sequence[int] = (154, 40, 165),
     tactical_observation: Mapping[str, Any] | None = None,
+    historical_gws: Sequence[int] | None = None,
+    rolling_window_size: int = 6,
 ) -> dict[str, Any]:
-    """Enrich GW1..6 without changing canonical projections or FPL finality."""
+    """Enrich a trailing window of finalized GWs without changing canonical
+
+    projections or FPL finality.
+
+    `historical_gws`, when supplied, is the full list of finalized GWs known
+    to the live report as of this occurrence (as already computed upstream
+    for the official full-season coverage gate). The function derives its
+    own trailing `rolling_window_size`-GW slice from the end of that list,
+    so the window rolls forward with the season instead of staying pinned to
+    GW1..6. When `historical_gws` is omitted (e.g. existing call sites or
+    tests that predate this parameter), behavior is unchanged: a fixed
+    GW1..`rolling_window_size` window, exactly as before.
+    """
     if not _aware(report_slot):
         raise ValueError("report_slot must be timezone-aware to prevent future leakage")
     # Report slot identifies the immutable logical occurrence. Sources acquired
@@ -1073,7 +1102,7 @@ def build_retrospective_context(
     if observation_cutoff_at is not None and not _aware(observation_cutoff_at):
         raise ValueError("observation_cutoff_at must be timezone-aware")
     source_cutoff = observation_cutoff_at or report_slot
-    gw_ids = list(range(1, 7))
+    gw_ids = _default_rolling_window(historical_gws, max(1, int(rolling_window_size)))
     players, available = _official_player_rows(bootstrap, full_history, gw_ids)
     understat_source = _attach_understat(players, understat, source_cutoff)
     matches, match_source = _fotmob_matches(fotmob, official_fixtures, gw_ids, source_cutoff)

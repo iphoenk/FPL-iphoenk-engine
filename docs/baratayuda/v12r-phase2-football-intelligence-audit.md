@@ -413,6 +413,83 @@ genuinely, fully absent: the only codebase reference to the phrase is
 `v12_rotation_risk.py`'s disclaimer explicitly ruling the capability out,
 not implementing it, and no acquisition source for it exists anywhere.
 
+## 6.6 construction: the frozen window is now rolling (owner-approved, this session)
+
+Per owner direction, the frozen GW1-6 window identified above was
+generalized into a rolling window, rather than left as a documentation-only
+finding. Scope was deliberately kept narrow: the window-size (6 GWs) and the
+per-club pattern layer's coverage (already all 20 clubs, never actually
+restricted to one club — see note below) were preserved exactly; only the
+window's *position* was unfrozen.
+
+**Changes made:**
+
+- `v12_gw1_gw6_history_context.py::build_retrospective_context()` gained two
+  new optional parameters: `historical_gws` (the already-dynamically-computed
+  list of finalized season-to-date GWs the live report already carries for
+  the official coverage gate) and `rolling_window_size` (default 6). A new
+  `_default_rolling_window()` helper derives a trailing N-GW slice ending at
+  the latest finalized GW in that list. Omitting `historical_gws` preserves
+  the exact legacy `GW1..6` behavior, so every existing call site and test
+  is unaffected unless it opts in.
+- `v12_integrated_report_runner.py`'s single call site now passes its
+  already-computed `historical_gws` through, so the live window rolls
+  forward with the season instead of staying pinned to GW1-6.
+- `src/runtime_v6/domains/acquisition/fotmob_backfill.py::finalized_match_ids()`
+  gained a `_rolling_allowed_gws()` path: when config has no explicit
+  `historical_gws` list, it derives the allowed GW set from the provider's
+  own most-recently-finished rounds already present in the same league feed
+  (no new acquisition dependency needed). The explicit static-list path is
+  preserved unchanged for any config/test that still sets it.
+- `config/v6/source_registry.json`'s `match_details_history` now sets
+  `"rolling_window_size": 6` instead of the static `"historical_gws": [1..6]`
+  — the live acquisition config itself is unfrozen, not just the downstream
+  builder.
+- `v12_report_orchestration.py`'s "GW1-GW6 VERIFIED CONTEXT" / "GW1-GW6
+  scoped" narration lines now read the actual window from
+  `context["historical_gws"]` instead of a hardcoded literal.
+- Two new tests added (`test_historical_performance_context.py`):
+  rolling-window derivation in `build_retrospective_context()` (including a
+  short-season edge case that must not invent ungenerated GWs), and the
+  rolling path in `finalized_match_ids()` alongside the preserved legacy
+  static-list path. `BASELINE_TOTAL` updated 1791 → 1793 and re-verified
+  against an actual `collect()` run (1793 == 1793).
+- Full existing suite for the touched modules re-run and green: 19/19 in
+  `test_historical_performance_context.py`, 41/41 in
+  `test_integrated_report_runner.py`. One failure
+  (`test_s14_uses_authenticated_economics_authority`) was confirmed
+  pre-existing and unrelated by reproducing it against the pre-change tree
+  with `git stash`.
+
+**What was deliberately left out of scope, and why:**
+
+- The `focus_team`/`focus_player_ids` Chelsea-and-3-players narrative
+  spotlight section (`v12_report_orchestration.py`'s "CHELSEA GW1-GW6
+  OBSERVED RESULTS" block) was left hardcoded. This is a separate, cosmetic
+  display feature from the pattern layer itself: `_manager_role_longitudinal()`
+  and `_all_clubs_tactical_coverage()` were never actually restricted to one
+  club — they already iterate all 20 clubs regardless of `focus_team_id` —
+  so generalizing the window is the real fix; re-pointing the spotlight
+  section at a different club is a separate, owner-level editorial choice,
+  not a correctness gap.
+- `priority_native_team_ids: [8455]` (Chelsea) in the acquisition config
+  controls fetch ORDER under a constrained daily request budget, not
+  coverage or correctness — left as-is for the same reason.
+- A separate, unrelated frozen-"GW1-GW6"-literal check was found in passing
+  at `v12_integrated_report_runner.py`'s `historical_coverage_status`
+  computation (`historical_range == "GW1-GW6"`) and in
+  `report_materializer.py`'s equivalent (`historical_coverage.get("range")
+  == "GW1-GW6"`). This belongs to the *official full-season history
+  coverage gate* (a different subsystem from this 6.6 FotMob bridge,
+  related instead to the already-re-verified 6.1 chain), and since the
+  season has progressed past GW7 this comparison likely now always
+  evaluates false. This was NOT touched in this pass — it needs its own
+  isolated investigation and test coverage before changing, and is flagged
+  here for the owner's awareness rather than fixed silently alongside an
+  unrelated change.
+- Press-conference ingestion remains BLOCKED/absent per owner direction —
+  no acquisition source was fabricated.
+
 ## Immediate, honest conclusion
 
 Unlike Monte Carlo (where the gap was narrow and well-defined: a

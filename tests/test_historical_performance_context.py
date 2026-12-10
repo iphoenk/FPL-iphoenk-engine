@@ -82,6 +82,24 @@ def build(**changes):
     return build_retrospective_context(**kwargs)
 
 
+def test_retrospective_context_rolls_forward_with_dynamic_historical_gws():
+    """BARATAYUDA 6.6 generalization: the 6-GW advisory window must roll
+
+    forward with the season instead of staying pinned to GW1-6, whenever
+    the caller supplies the already-computed, dynamically-derived list of
+    finalized historical GWs. Omitting the parameter must preserve the
+    exact legacy GW1-6 default for any caller/test that predates this.
+    """
+    rolled = build(historical_gws=list(range(1, 17)))
+    assert rolled["historical_gws"] == [11, 12, 13, 14, 15, 16]
+    legacy = build()
+    assert legacy["historical_gws"] == [1, 2, 3, 4, 5, 6]
+    # A short season-to-date list narrower than the window size must not
+    # invent gameweeks that were never finalized.
+    short = build(historical_gws=[1, 2, 3])
+    assert short["historical_gws"] == [1, 2, 3]
+
+
 def test_provisional_fpl_gw6_never_promoted_by_fotmob_ft():
     ctx = build()
     assert ctx["official_status"] == "PARTIAL"
@@ -571,6 +589,38 @@ def test_v6_fotmob_adapter_normalizes_declared_match_details_without_fuzzy_join(
     with pytest.MonkeyPatch.context() as patch:
         _check_t1_fotmob_backfill_uses_original_v6_poll_and_keeps_immutable_source_sha(patch)
         _check_t1_fotmob_budget_and_provider_failure_stay_partial(patch)
+
+
+def test_fotmob_rolling_window_tracks_most_recent_finished_rounds_without_static_config():
+    """BARATAYUDA 6.6 generalization: without an explicit `historical_gws`
+
+    list in config, the backfill window must roll forward on its own,
+    using only the provider's own most-recently-finished rounds already
+    present in this exact league feed -- not a frozen config list.
+    """
+    league = {
+        "details": {"id": 47, "selectedSeason": "2026/2027"},
+        "matches": [
+            _match(201, gw=11), _match(202, gw=12), _match(203, gw=13),
+            _match(204, gw=14), _match(205, gw=15), _match(206, gw=16),
+            _match(207, gw=17, finished=False),
+            # Older rounds outside the trailing window must be excluded.
+            _match(190, gw=1), _match(191, gw=2),
+        ],
+    }
+    cfg = {
+        "rolling_window_size": 6,
+        "priority_native_team_ids": [8455],
+    }
+    # No "historical_gws" key at all: this is the live production config
+    # shape after this generalization (config/v6/source_registry.json).
+    assert "historical_gws" not in cfg
+    assert finalized_match_ids(league, cfg) == [201, 202, 203, 204, 205, 206]
+    # The static legacy path must still work exactly as before when a
+    # config explicitly sets historical_gws (back-compat for any caller
+    # that still pins a fixed list).
+    legacy_cfg = {"historical_gws": [11, 12, 13], "priority_native_team_ids": [8455]}
+    assert finalized_match_ids(league, legacy_cfg) == [201, 202, 203]
 
 
 

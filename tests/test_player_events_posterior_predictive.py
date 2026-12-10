@@ -13,6 +13,9 @@ from src.engines.v12_player_events import (
     aggregate_gameweek,
     build_posterior_rates,
     derive_expected_points_scenario_package,
+    estimate_disciplinary_rate,
+    estimate_goals_conceded_deduction,
+    expected_disciplinary_deduction,
     load_event_config,
     project_player_fixture,
 )
@@ -1256,3 +1259,72 @@ def test_D7_calibration_caveat_present_when_no_settled_metrics():
     package = derive_expected_points_scenario_package(projection)
     assert "no_settled_calibration_evidence_yet" in package["main_risks"]
     assert package["calibration_caveat"]
+
+
+# --- BARATAYUDA V12-R Phase 5: disciplinary + goals-conceded deductions --
+
+
+def test_D8_disciplinary_rate_uses_zero_prior_not_a_fabricated_one():
+    no_evidence = estimate_disciplinary_rate({"minutes": 0})
+    assert no_evidence["yellow_cards"]["prior"] == 0.0
+    assert no_evidence["red_cards"]["prior"] == 0.0
+    assert no_evidence["expected_points90"] == 0.0
+    assert no_evidence["prior_source"] == "ZERO_PRIOR_NO_CALIBRATED_BASE_RATE_AVAILABLE_YET"
+
+
+def test_D9_disciplinary_rate_reflects_real_observed_cards():
+    rate = estimate_disciplinary_rate(
+        {"minutes": 900, "yellow_cards": 3, "red_cards": 0}
+    )
+    assert rate["yellow_cards"]["observed_rate90"] == pytest.approx(0.3)
+    assert rate["expected_points90"] < 0.0
+
+
+def test_D10_disciplinary_deduction_scales_with_minutes_share():
+    rate = estimate_disciplinary_rate(
+        {"minutes": 900, "yellow_cards": 9, "red_cards": 0}
+    )
+    full = expected_disciplinary_deduction(rate, minutes_share=1.0)
+    half = expected_disciplinary_deduction(rate, minutes_share=0.5)
+    assert half["expected_fpl_points"] == pytest.approx(
+        full["expected_fpl_points"] * 0.5
+    )
+    assert full["wired_into_canonical_mean"] is False
+
+
+def test_D11_goals_conceded_deduction_only_applies_to_gk_and_def():
+    for element_type, expect_eligible in ((1, True), (2, True), (3, False), (4, False)):
+        out = estimate_goals_conceded_deduction(
+            element_type=element_type,
+            opponent_expected_goals=1.8,
+            minutes_share=1.0,
+        )
+        assert out["eligible"] is expect_eligible
+        if expect_eligible:
+            assert out["expected_fpl_points"] < 0.0
+        else:
+            assert out["expected_fpl_points"] == 0.0
+
+
+def test_D12_goals_conceded_deduction_is_the_declared_linear_approximation():
+    out = estimate_goals_conceded_deduction(
+        element_type=2, opponent_expected_goals=2.0, minutes_share=1.0
+    )
+    # declared approximation: E[floor(X/2)] ~= E[X]/2, so for
+    # expected_goals_conceded=2.0 the expected deduction is exactly
+    # (2.0 / 2) * -1 = -1.0 under this linear model.
+    assert out["expected_fpl_points"] == pytest.approx(-1.0)
+    assert out["model"] == "LINEAR_APPROXIMATION_OF_FLOOR_DIVISION_EXPECTATION"
+    assert out["wired_into_canonical_mean"] is False
+
+
+def test_D13_goals_conceded_deduction_scales_with_minutes_share():
+    full = estimate_goals_conceded_deduction(
+        element_type=1, opponent_expected_goals=1.6, minutes_share=1.0
+    )
+    half = estimate_goals_conceded_deduction(
+        element_type=1, opponent_expected_goals=1.6, minutes_share=0.5
+    )
+    assert half["expected_fpl_points"] == pytest.approx(
+        full["expected_fpl_points"] * 0.5
+    )

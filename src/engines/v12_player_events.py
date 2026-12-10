@@ -27,8 +27,14 @@ from src.rules import (
     DC_RULES,
     ELEMENT_TYPE_TO_POSITION,
     GOAL_POINTS,
+    GOALS_CONCEDED_INTERVAL,
+    GOALS_CONCEDED_POINTS_PER_INTERVAL,
+    POSITION_TO_ELEMENT_TYPE,
+    RED_CARD_POINTS,
     SAVE_INTERVAL,
     SAVE_POINTS_PER_INTERVAL,
+    SCORING_RULES,
+    YELLOW_CARD_POINTS,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -411,6 +417,118 @@ def build_posterior_rates(
             "named_player_conditioning": False,
             "single_match_overfit": False,
         },
+    }
+
+
+_GOALS_CONCEDED_ELIGIBLE_ELEMENT_TYPES = {
+    POSITION_TO_ELEMENT_TYPE[pos]
+    for pos in SCORING_RULES["goals_conceded"]["eligible_positions"]
+}
+
+
+def estimate_disciplinary_rate(
+    player: Mapping[str, Any], *, cfg: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Per-90 yellow/red-card rate for BARATAYUDA V12-R Phase 5's explicit
+    "Expected disciplinary deductions" input.
+
+    Deliberately uses a zero prior, not an invented league-average
+    guess. Every other rate in this module (xg90, xa90, bonus90,
+    saves90) is shrunk toward a *calibrated* position_prior sourced in
+    config/intelligence/player_events.json; no equivalent calibrated
+    base rate for cards exists in this repository, and manufacturing
+    one here would be exactly the fabricated evidence BARATAYUDA's own
+    mandate forbids. A zero prior with the existing minutes-shrinkage
+    mechanism (_simple_rate_posterior) is the conservative, defensible
+    choice: a player with little or no observed-season evidence
+    projects to a near-zero expected card rate rather than a guessed
+    non-zero one.
+    """
+    cfg = dict(cfg if cfg is not None else load_event_config())
+    yellow = _simple_rate_posterior(player, "yellow_cards", 0.0, cfg)
+    red = _simple_rate_posterior(player, "red_cards", 0.0, cfg)
+    expected_points90 = (
+        _f(yellow["posterior_rate90"]) * YELLOW_CARD_POINTS
+        + _f(red["posterior_rate90"]) * RED_CARD_POINTS
+    )
+    return {
+        "model": "V12R_PHASE5_DISCIPLINARY_RATE_V1",
+        "yellow_cards": yellow,
+        "red_cards": red,
+        "expected_points90": round(expected_points90, 6),
+        "prior_source": "ZERO_PRIOR_NO_CALIBRATED_BASE_RATE_AVAILABLE_YET",
+    }
+
+
+def expected_disciplinary_deduction(
+    disciplinary_rate: Mapping[str, Any], *, minutes_share: float
+) -> dict[str, Any]:
+    """Expected disciplinary points for one fixture, scaled by expected
+    minutes share (0..1, i.e. expected_minutes / 90)."""
+    share = clamp(_f(minutes_share), 0.0, 1.0)
+    expected_points = _f(disciplinary_rate.get("expected_points90")) * share
+    return {
+        "classification": "ADVISORY_SUPPLEMENTARY",
+        "wired_into_canonical_mean": False,
+        "expected_fpl_points": round(expected_points, 6),
+        "minutes_share": round(share, 6),
+        "reason": (
+            "BARATAYUDA V12-R Phase 5 lists expected disciplinary "
+            "deductions as a required scoring input. This figure is "
+            "computed from a real per-player rate (estimate_disciplinary_"
+            "rate) but is reported separately rather than silently added "
+            "into project_player_fixture's aggregate mean, to avoid an "
+            "unreviewed change to every existing numeric xPts output."
+        ),
+    }
+
+
+def estimate_goals_conceded_deduction(
+    *,
+    element_type: int,
+    opponent_expected_goals: float,
+    minutes_share: float,
+) -> dict[str, Any]:
+    """Expected goals-conceded deduction for one fixture (GK/DEF only).
+
+    BARATAYUDA V12-R Phase 5 lists "Expected goals-conceded deductions"
+    as a required scoring input. The exact FPL rule deducts 1 point per
+    full 2 goals conceded while the player is on the pitch - an integer
+    floor-division rule, so its true expectation is
+    E[floor(X/2)] for X ~ Poisson(opponent_expected_goals * minutes_share),
+    not a linear function of the mean.
+
+    This function uses the declared linear approximation
+    E[floor(X/2)] ~= E[X]/2, which is accurate when the expected count
+    is small (the common case for a single fixture) and slightly
+    understates the deduction magnitude as the expected count grows,
+    because floor() is concave. It is labelled as an approximation
+    rather than presented as the exact discrete model, consistent with
+    BARATAYUDA Phase 5's instruction not to present uncalibrated
+    estimates as exact probabilities.
+    """
+    eligible = int(element_type) in _GOALS_CONCEDED_ELIGIBLE_ELEMENT_TYPES
+    share = clamp(_f(minutes_share), 0.0, 1.0)
+    expected_conceded = max(0.0, _f(opponent_expected_goals)) * share
+    expected_points = (
+        (expected_conceded / float(GOALS_CONCEDED_INTERVAL))
+        * GOALS_CONCEDED_POINTS_PER_INTERVAL
+        if eligible
+        else 0.0
+    )
+    return {
+        "classification": "ADVISORY_SUPPLEMENTARY",
+        "wired_into_canonical_mean": False,
+        "eligible": eligible,
+        "model": "LINEAR_APPROXIMATION_OF_FLOOR_DIVISION_EXPECTATION",
+        "expected_goals_conceded": round(expected_conceded, 6),
+        "expected_fpl_points": round(expected_points, 6),
+        "minutes_share": round(share, 6),
+        "reason": (
+            "Approximates E[floor(goals_conceded/2)] with "
+            "E[goals_conceded]/2; not yet the exact discrete model, and "
+            "not wired into project_player_fixture's aggregate mean."
+        ),
     }
 
 

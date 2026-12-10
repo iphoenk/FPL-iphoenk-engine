@@ -10,16 +10,19 @@ functionality before creating new modules"), not "is it good."
 
 A later pass in this same work stream re-read BARATAYUDA's literal
 Phase 2 text (not a summary of it) and ran two sharp, specific checks
-against it directly, each landing a confirmed (not merely unverified)
-finding: the 6.1 "last three appearances vs last three team fixtures"
-separation, and the 6.6 "recent official press-conference information"
-input. Both are recorded below as confirmed absent, not just
-not-re-verified, and are flagged distinctly from the rest of this
-table for that reason.
+against it directly: the 6.1 "last three appearances vs last three team
+fixtures" separation, and the 6.6 "recent official press-conference
+information" input. 6.6's press-conference ingestion is confirmed absent.
+6.1 was *also* initially recorded as confirmed absent by a literal
+keyword search, but a still-later pass in this same work stream traced
+the actual code semantically and found this was wrong — see the
+correction section below the table. Only 6.6's press-conference gap
+remains confirmed absent; 6.1 is now UNVERIFIED-for-production rather
+than absent.
 
 | BARATAYUDA 6.x | Subject | Status | Evidence |
 |---|---|---|---|
-| 6.1 | Player Intelligence | EXISTS, with one confirmed specific gap | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`. **Confirmed absent** (not just unverified): the literal BARATAYUDA text requires "last three player appearances" to be tracked as a window *separate* from "last three team fixtures" specifically so a player who missed two recent team fixtures cannot look fully available merely because their last three actual appearances were strong. A repo-wide grep for `last_three_appearances`, `last_three_fixtures`, `last_three_team_fixtures`, `recent_fixtures_missed`, `missed_fixtures` returned zero matches under any of these or related names — this is a real, specific, textually-grounded gap, not an unverified-but-probably-fine area like the rest of this table |
+| 6.1 | Player Intelligence | EXISTS; mechanism for the appearances-vs-fixtures separation found and confirmed correct against one real caller, production wiring UNVERIFIED (see correction below) | `gameweek_lifecycle_intelligence.py`, `historical_prior_service.py`/`historical_prior_runtime.py`, `personal_gameweek_context.py`, `config/intelligence/xmins_v2.json`, `config/intelligence/historical_priors.json`, `v12_player_minutes.py::build_player_selection_evidence()`, `v12_v6_official_selection_bridge.py`, `official_gw_history.py`. A literal keyword grep for `last_three_appearances`/`last_three_fixtures`/etc. still returns zero matches under those exact names, but a semantic trace (below) found the actual requirement implemented under different names and proved it correct against the V6 official-history shadow bridge — the literal-absence framing from the first pass did not survive that trace |
 | 6.2 | Position and Role Intelligence | EXISTS, NOT RE-VERIFIED | `v12_tactical_role.py`, `v12_position_probability_components.py`, `config/intelligence/tactical_role_canonical.json`, `config/intelligence/tactical_role_context.json` |
 | 6.3 | Set-Piece Intelligence | EXISTS, NOT RE-VERIFIED | `src/models/official_role_evidence.py` has explicit `_set_piece_role()` and `_penalty_role()` functions |
 | 6.4 | Team Intelligence | EXISTS, NOT RE-VERIFIED | `config/intelligence/team_strength.json`, `src/engines/competitive_load.py`/`config/intelligence/competitive_load.json` |
@@ -40,6 +43,49 @@ properly for all seven areas is its own multi-hour read, one area at a
 time, and is the honest next step before claiming any of them
 `DONE PROD` against the BARATAYUDA mandate specifically (as opposed to
 however `MASTER_TASK_LIST_V3.md` already scores them for V3/V12 purposes).
+
+## Correction to the 6.1 finding (later pass, same work stream)
+
+The "zero matches" conclusion above was a **literal keyword search**, not a
+semantic read of the code — and it materially understated what exists.
+`src/engines/v12_player_minutes.py::build_player_selection_evidence()` takes
+`rows = sorted(deduped.values(), ...)` and computes
+`recent = rows[-min(3, len(rows)):]` — i.e. **the last three rows**, from
+which it derives `recent_start_rate`. Whether this genuinely separates "last
+three appearances" from "last three team fixtures" the way BARATAYUDA 6.1
+requires depends entirely on what populates those rows:
+
+- **Confirmed, by tracing one real caller to source:**
+  `src/engines/v12_v6_official_selection_bridge.py::evaluate_v6_official_history_shadow()`
+  feeds this function rows built from Official FPL per-player-per-GW history
+  records whose `status` is explicitly `"FINAL"` or `"DNP"` — and
+  `src/runtime_v6/domains/report_plane/official_gw_history.py`'s own
+  `retrospective_gw_partition()` only certifies a gameweek as `complete` when
+  `len(players) == expected` (the **full** player universe, not just those who
+  appeared) and every one of those players has a `status` in
+  `{FINAL, DNP, BLANK}`. That means a player who was fully out of the squad
+  for a team fixture — not just an unused substitute — still gets a `DNP` row
+  for that gameweek, not a missing row. Fed through this path,
+  `recent_start_rate` over the last three **rows** already is the last three
+  **team fixtures**, DNP-for-absence included, which is exactly the
+  separation BARATAYUDA 6.1 asks for — confirmed by reading the actual
+  gate logic, not inferred.
+- **Not confirmed:** whether the live production DEEP/PRICE report path (as
+  opposed to this retrospective V6 shadow bridge, and a similar
+  backtesting/calibration caller in `v12_stage1_analytics.py`) feeds
+  `build_player_selection_evidence` with this same DNP-inclusive row source
+  end-to-end, or with an appearance-only row source somewhere further
+  upstream. Tracing that fully requires following `minutes_projection`'s
+  actual construction into the live report runner, which this pass did not
+  complete within a reasonable effort budget — it is a genuinely open
+  question, not a confirmed gap and not a confirmed fix.
+
+**Revised status for 6.1: the mechanism to do this correctly exists and is
+proven correct against at least one real, non-trivial caller (the V6
+official-history shadow bridge). Whether the live production path actually
+uses it this way is unverified, not absent.** This replaces the earlier
+"confirmed absent" framing for 6.1, which was true only at the level of
+literal phrase-matching and did not hold up under a semantic trace.
 
 ## Immediate, honest conclusion
 

@@ -144,8 +144,15 @@ claimed.**
 2. **TRIGGER / NATURAL PRODUCTION verification** — requires the owner's own
    observation of the live deployment over real elapsed time (at least three
    genuine due occurrences). No sandbox can substitute for this.
-3. **6.1 last-three-appearances vs last-three-fixtures separation** — confirmed
-   absent in `src/`, not yet built.
+3. **6.1 last-three-appearances vs last-three-fixtures separation — production
+   wiring unverified, not absent (corrected finding).** A deeper trace this
+   pass found the actual mechanism already exists and is proven correct
+   against a real caller (`build_player_selection_evidence()`'s last-three-
+   rows logic, fed DNP-inclusive rows by the V6 official-history shadow
+   bridge) — the earlier "confirmed absent" conclusion was a literal keyword
+   search that didn't survive a semantic read. What remains open is whether
+   the *live production* DEEP/PRICE path feeds this same function the same
+   way; that was not traced to completion this pass.
 4. **6.6 coach pattern layer and press-conference ingestion** — raw evidence
    exists, longitudinal pattern layer and press-conference ingestion do not.
 5. **Set-piece intelligence, tactical matchup, decision-quality regression

@@ -13,9 +13,38 @@ from .source_native import _fotmob_match_rows
 from .http_client import utc_now
 
 
+def _rolling_allowed_gws(league: dict[str, Any], window_size: int) -> set[int]:
+    """Trailing window of the provider's own most-recently-finished rounds.
+
+    Uses only data already present in this exact league feed (no new
+    acquisition dependency): the most recent `window_size` distinct round
+    numbers that have at least one finished, non-cancelled match. This lets
+    the backfill window roll forward with the season instead of being
+    pinned to a fixed historical GW list in config.
+    """
+    rounds: set[int] = set()
+    for row in _fotmob_match_rows(league):
+        gw = row.get("round", row.get("stage"))
+        status = row.get("status") or {}
+        if (str(gw).isdigit() and 1 <= int(gw) <= 38 and isinstance(status, dict)
+                and status.get("finished") is True and status.get("cancelled") is not True):
+            rounds.add(int(gw))
+    if not rounds:
+        return set()
+    return set(sorted(rounds)[-max(1, window_size):])
+
+
 def finalized_match_ids(league: dict[str, Any], cfg: dict[str, Any]) -> list[int]:
-    allowed = {int(v) for v in cfg.get("historical_gws") or []
-               if str(v).isdigit() and 1 <= int(v) <= 38}
+    static_gws = cfg.get("historical_gws")
+    if static_gws:
+        # Legacy, explicit config: an exact fixed GW list. Preserved exactly
+        # as before for any config/test that still sets this key.
+        allowed = {int(v) for v in static_gws
+                   if str(v).isdigit() and 1 <= int(v) <= 38}
+    else:
+        # Rolling config: track the provider's own most-recently-finished
+        # rounds, so the backfill window advances with the season.
+        allowed = _rolling_allowed_gws(league, int(cfg.get("rolling_window_size") or 6))
     priority = {int(v) for v in cfg.get("priority_native_team_ids") or []
                 if str(v).isdigit() and int(v) > 0}
     candidates: dict[int, tuple[int, int]] = {}

@@ -268,7 +268,7 @@
 
 - **C/VC & evidence presentation integrity (12 Oct 2026):** S06/S08/S19 captain and vice identities must agree before READY_FULL; S02 labels numeric model estimates separately from unavailable exact-slot full-history and P(start) acceptance. S15 cross-section quality now uses the canonical PASS/FULL acceptance vocabulary. ChatGPT native visual 22/22 remains a separate user-visible acceptance gate, not established by embedded HTML/CSS or Markdown QA.
 
-> **Last runtime/documentation sync:** `2026-12-10T11:58:00+07:00`
+> **Last runtime/documentation sync:** `2026-12-10T13:58:00+07:00`
 
 - **ESPN range-error bound (4 Dec 2026):** If a non-400 range response prevents selection of the daily fallback, recent acquisition stops scanning that cycle rather than repeating a pending date with no new request. One failed request remains visible as partial coverage; the next governed cycle can retry within the existing source budget. Change timestamp: `2026-12-04T05:03:35+07:00`. Documentation sync: UPDATED. Documentation timestamp: `2026-12-04T05:03:35+07:00`.
 

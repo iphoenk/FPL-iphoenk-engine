@@ -159,10 +159,23 @@ claimed.**
    dataset's full-universe-per-gameweek export format, not a byte-level
    inspection of an actual CSV in this sandbox — a reasonable-confidence
    inference, not a certainty.
-4. **6.6 coach pattern layer and press-conference ingestion** — raw evidence
-   exists, longitudinal pattern layer and press-conference ingestion do not.
-   This remains the one subsection needing genuinely new construction, not
-   deeper verification.
+4. **6.6 coach pattern layer — corrected this session: not absent, frozen.**
+   `v12_gw1_gw6_history_context.py::_manager_role_longitudinal()` and
+   `_all_clubs_tactical_coverage()` are a real, substantial, all-20-club
+   longitudinal pattern layer (manager-change events, formation-change
+   events, per-player role-slot persistence) that runs on every live report.
+   But `build_retrospective_context()` hardcodes `gw_ids = list(range(1, 7))`,
+   and `config/v6/source_registry.json`'s `historical_gws` is still literally
+   `[1,2,3,4,5,6]` — the whole mechanism is frozen to the early-season GW1-6
+   window it was built for (also narrowed to one hardcoded club, Chelsea,
+   team_id 6) and was never extended as the season advanced. The remaining
+   construction need is narrower than originally thought: generalize the
+   frozen window into a rolling/current one and decouple it from the single
+   hardcoded focus club, rather than build a pattern layer from scratch.
+   Press-conference ingestion remains genuinely, fully absent — no
+   acquisition source for it exists anywhere, and extending it needs a real
+   verified source, which is an owner decision (which feed/API), not
+   something to fabricate.
 5. **6.5 Opponent Intelligence — confirmed NOT wired into live scoring.**
    Updated after this document was first written: `tactical_context_service.py`
    has no caller anywhere in the live report-generation import graph (it only

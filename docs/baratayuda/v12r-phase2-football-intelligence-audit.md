@@ -16,9 +16,16 @@ information" input. 6.6's press-conference ingestion is confirmed absent.
 6.1 was *also* initially recorded as confirmed absent by a literal
 keyword search, but a still-later pass in this same work stream traced
 the actual code semantically and found this was wrong — see the
-correction section below the table. Only 6.6's press-conference gap
-remains confirmed absent; 6.1 is now UNVERIFIED-for-production rather
-than absent.
+correction section below the table.
+
+**A third correction, same pattern, found this session**: 6.6's "pattern
+layer" was also recorded as confirmed absent in the original pass. Tracing
+`v12_gw1_gw6_history_context.py` end-to-end this session found a real,
+substantial, all-20-club longitudinal pattern layer that genuinely exists
+and genuinely runs in every live report — but it is architecturally frozen
+to a one-time GW1-6 window and was never extended as the season advanced.
+See the dedicated correction section below. Press-conference ingestion
+remains the one genuinely, fully absent piece of 6.6.
 
 | BARATAYUDA 6.x | Subject | Status | Evidence |
 |---|---|---|---|
@@ -27,7 +34,7 @@ than absent.
 | 6.3 | Set-Piece Intelligence | EXISTS, re-verified: two distinct layers, one wired into scoring, one explicitly not (see correction below) | `official_role_evidence.py`'s `_set_piece_role()`/`_penalty_role()`; `v12_position_probability_components.py`'s `_set_piece_process()` and `_position_goal_process()`'s `lambda_set_piece90` |
 | 6.4 | Team Intelligence | RE-VERIFIED: confirmed required, fail-closed input to live production | `src/models/team_strength.py::build_team_strength()`, called as a `required=True` stage in `v12_integrated_report_runner.py`; see note below |
 | 6.5 | Opponent Intelligence | RE-VERIFIED: exists in code, confirmed NOT wired into live xPts scoring (its own code says so explicitly) | `tactical_context_service.py`, `understat_tactical_context.py`; see note below |
-| 6.6 | Coach Intelligence | PARTIALLY IMPLEMENTED (raw evidence exists, pattern layer does not) | `src/runtime_v6/domains/acquisition/fotmob_tactics.py` has a `_coach()` extractor that captures per-match observed coach name/native ID and formation from FotMob (explicitly "ADVISORY ONLY, never a numeric P(start) feature" per its own docstring) — this is real per-match raw evidence acquisition, not fabricated. `v12_gw1_gw6_history_context.py` has `current_manager_appointment_verified` (boolean, default False) and `v12_stage2_context_provenance.py` has `verified_formation_history_players` (count). `lineup_governance.py` and `v12_lineup_optimizer.py` both carry an `alternative_formation` field. **What is confirmed absent**: no module that turns this per-match raw evidence into the dynamic per-club *pattern* layer BARATAYUDA 6.6 asks for (preferred/alternative formations over time, rotation patterns, substitution timing, post-European-match rotation, game-state behavior, player hierarchy, set-piece assignment persistence). Also confirmed absent, specifically: BARATAYUDA's literal text explicitly asks for "Recent official press-conference information" as a 6.6 input. A repo-wide grep for `press_conference`/`press-conference` returns exactly one hit, and it is a *disclaimer*: `v12_rotation_risk.py` states its probabilities "must NOT be represented as post-press-conference P(start) estimates" — i.e. the one place this phrase appears in the codebase is explicitly ruling the capability out, not implementing it. No press-conference ingestion of any kind exists |
+| 6.6 | Coach Intelligence | CORRECTED (second correction, this work stream): the pattern layer is NOT absent — it exists, is substantial, and runs in every live report, but it is architecturally frozen to a one-time GW1-6 window and never extended as the season progressed. Press-conference ingestion remains genuinely absent. See correction below | `v12_gw1_gw6_history_context.py::_manager_role_longitudinal()` and `_all_clubs_tactical_coverage()`; `config/v6/source_registry.json`'s `match_details_history.historical_gws: [1,2,3,4,5,6]`; see note below |
 | 6.7 | Tactical Matchup Intelligence | RE-VERIFIED: confirmed wired into live scoring, two-layer model | `v12_position_probability_components.py::build_dynamic_matchup_vector()`, called from the live production path in `historical_projection.py`; see correction below |
 | 6.8 | All-Competition Intelligence | RE-VERIFIED: cross-competition schedule data reaches the live report, but only as post-hoc display enrichment, not as a scoring input | `src/sources/report_time_competition_schedule.py::collect_verified_non_pl_schedule()`, `src/runtime_v6/domains/acquisition/espn_recent.py` (PL + UCL + UEL + Conference League + FA Cup + League Cup), wired through `v12_s05_binding.py::build_report_time_s05_inputs()` into `calendar_context`; see note below |
 | 6.9 | Fatigue and Rotation Intelligence | RE-VERIFIED: sharpened from "PARTIAL" to a specific root cause — the wired mechanism exists but its live input is never populated, and the one path that IS populated explicitly declines to mutate the score | `src/engines/v12_rotation_risk.py`, `src/engines/competitive_load.py`, `src/models/xmins_v2.py`, `src/engines/v12_player_minutes.py::estimate_player_minutes()`; see note below |
@@ -350,6 +357,61 @@ to use it is live code with no live input, the generic evidence mechanism
 explicitly declines to mutate minutes by its own design, and the only
 mechanism that does run in production is scoped to one hardcoded player as
 narrative, not as a scoring input.**
+
+## Correction to the 6.6 finding (this session) — the pattern layer is not absent, it is frozen
+
+The original pass recorded "no module that turns per-match raw evidence
+into a dynamic per-club pattern layer" as confirmed absent for 6.6. Tracing
+`v12_gw1_gw6_history_context.py` end-to-end this session found that claim
+does not survive:
+
+- `_manager_role_longitudinal()` is a real, working, all-20-club
+  longitudinal tracker. For every club it computes `historical_manager_changes`
+  (coach-transition events with before/after native manager IDs) and
+  `historical_formation_changes` (formation-transition events, fixture to
+  fixture) from verified per-match FotMob evidence. For every player in the
+  official universe it computes `provider_slot_counts` (a proxy for role
+  persistence) and `distinct_observed_formations`. Its own contract name is
+  `V12_ALLCLUB_MANAGER_ROLE_LONGITUDINAL_V1` — this is exactly the shape of
+  "pattern layer" BARATAYUDA 6.6 asks for (preferred/alternative formations
+  over time, a proxy for player hierarchy via slot persistence), genuinely
+  built, not fabricated evidence of absence.
+- `_all_clubs_tactical_coverage()` complements it with full-league coverage
+  accounting (which clubs/fixtures have verified tactical evidence vs. gaps).
+- Both are called from `build_retrospective_context()`, which **is wired
+  into every live production report** via `v12_integrated_report_runner.py`
+  (the "Advisory GW1-GW6 observational bridge" block). This is not dead
+  code — it executes on every single run.
+- **But**: `build_retrospective_context()` hardcodes `gw_ids = list(range(1, 7))`
+  — always GW1-6, regardless of what gameweek the report is actually being
+  generated for. This is not an accident or a stale leftover comment: it is
+  load-bearing throughout the codebase — the contract name itself is
+  `V12_GW1_GW6_RETROSPECTIVE_CONTEXT_V1`, `v12_stage2_context_provenance.py`
+  defines `REQUIRED_SCOPE = "GW1_GW6_POST_MATCH_RETROSPECTIVE_ONLY"`, and
+  `report_materializer.py`/`v12_report_orchestration.py` both gate on
+  `historical_range == "GW1-GW6"` explicitly.
+- The underlying acquisition config confirms the same freeze independently:
+  `config/v6/source_registry.json`'s `match_details_history.historical_gws`
+  is still literally `[1, 2, 3, 4, 5, 6]` today (10 Dec 2026), with
+  `priority_native_team_ids: [8455]` (FotMob's native ID for Chelsea,
+  matching the code's hardcoded `focus_team_id: int = 6`). The acquisition
+  layer (`fotmob_backfill.py`) is itself fully config-driven and able to
+  handle any GW 1-38 — nothing in the acquisition code itself prevents
+  extension — but the config value was never advanced past the original
+  GW1-6/GW7-planning window it was built for.
+
+**Net finding: 6.6's pattern layer exists, is well-built, and runs live on
+every report — but it analyzes a single frozen 6-gameweek window from early
+season, for one hardcoded club (Chelsea) and three hardcoded focus players,
+and has not tracked anything since.** By now (deep into the season per the
+repository's own December dates), this machinery produces the same stale
+GW1-6 analysis on every report rather than a current, rolling pattern. This
+is architecturally a very different gap from "does not exist" — it is "was
+built once, for one moment in the season, and never generalized or kept
+running." Press-conference ingestion remains the one piece of 6.6 that is
+genuinely, fully absent: the only codebase reference to the phrase is
+`v12_rotation_risk.py`'s disclaimer explicitly ruling the capability out,
+not implementing it, and no acquisition source for it exists anywhere.
 
 ## Immediate, honest conclusion
 

@@ -82,6 +82,24 @@ def build(**changes):
     return build_retrospective_context(**kwargs)
 
 
+def test_retrospective_context_rolls_forward_with_dynamic_historical_gws():
+    """BARATAYUDA 6.6 generalization: the 6-GW advisory window must roll
+
+    forward with the season instead of staying pinned to GW1-6, whenever
+    the caller supplies the already-computed, dynamically-derived list of
+    finalized historical GWs. Omitting the parameter must preserve the
+    exact legacy GW1-6 default for any caller/test that predates this.
+    """
+    rolled = build(historical_gws=list(range(1, 17)))
+    assert rolled["historical_gws"] == [11, 12, 13, 14, 15, 16]
+    legacy = build()
+    assert legacy["historical_gws"] == [1, 2, 3, 4, 5, 6]
+    # A short season-to-date list narrower than the window size must not
+    # invent gameweeks that were never finalized.
+    short = build(historical_gws=[1, 2, 3])
+    assert short["historical_gws"] == [1, 2, 3]
+
+
 def test_provisional_fpl_gw6_never_promoted_by_fotmob_ft():
     ctx = build()
     assert ctx["official_status"] == "PARTIAL"
@@ -405,6 +423,89 @@ def test_fotmob_tactical_details_use_only_verified_native_id_crosswalk():
     assert normalize_match_details(detail, unknown, {}) is None
 
 
+def test_espn_native_lineup_coverage_rolls_forward_past_gw6_with_historical_gws():
+    """Part A: the ESPN-native tactical-coverage denominator was frozen to a
+    literal `range(1, 7)` -- a late-season fixture (round 12) was silently
+    excluded from `historical_fixture_denominator` even though it is exactly
+    the kind of finished, identity-verified fixture this function exists to
+    count. Passing the live, already-dynamic `historical_gws` window must
+    widen the denominator to include it; omitting the parameter must keep
+    the legacy GW1-GW6-only behavior unchanged for pre-existing callers."""
+    from src.engines.v12_espn_native_tactics import verify_espn_native_lineup_coverage
+
+    digest = "b" * 64
+    fm = {
+        "source_id": "fotmob", "effective_at": "2026-12-05T09:50:00Z",
+        "record_groups": {
+            "teams": [
+                {"source_native_id": 8472, "official_team_id": 20,
+                 "name": "Sunderland", "identity_status": "VERIFIED_MANUAL"},
+                {"source_native_id": 9825, "official_team_id": 1,
+                 "name": "Arsenal", "identity_status": "VERIFIED_MANUAL"},
+            ],
+            "fixtures": [{
+                "source_native_id": 6000001, "official_fixture_id": 99,
+                "identity_status": "VERIFIED_MANUAL", "round": "12",
+                "home": {"source_native_id": 8472},
+                "away": {"source_native_id": 9825},
+                "status": {"finished": True, "utcTime": "2026-11-28T19:00:00Z",
+                           "scoreStr": "1 - 1"},
+            }],
+            "match_tactics": [],
+        },
+    }
+    sides = [
+        {"homeAway": "home", "team": {"id": "366", "displayName": "Sunderland"}, "score": "1"},
+        {"homeAway": "away", "team": {"id": "359", "displayName": "Arsenal"}, "score": "1"},
+    ]
+    event = {
+        "id": "401899000", "date": "2026-11-28T19:00Z",
+        "competitions": [{
+            "id": "401899000",
+            "status": {"type": {"completed": True, "state": "post"}},
+            "competitors": sides,
+        }],
+    }
+    summary = {
+        "header": {"id": "401899000", "competitions": [{
+            "id": "401899000", "date": "2026-11-28T19:00Z",
+            "status": {"type": {"completed": True, "state": "post"}},
+            "competitors": deepcopy(sides),
+        }]},
+        "rosters": [
+            {"homeAway": side, "team": dict(sides[idx]["team"]),
+             "formation": "4-3-3", "roster": [
+                 {"athlete": {"id": str(idx * 20 + k + 1)}, "starter": True,
+                  "position": {"displayName": "Forward"}} for k in range(11)
+             ]}
+            for idx, side in enumerate(("home", "away"))
+        ],
+    }
+    espn = {
+        "source_id": "espn", "checked_at": "2026-12-05T09:55:00Z",
+        "data": {
+            "history_scoreboard_20261128": {
+                "status": "AVAILABLE", "sha256": digest, "json": {"events": [event]}},
+            "history_summary_401899000": {
+                "status": "AVAILABLE", "sha256": digest, "sha256_scope": "full_body",
+                "checked_at": "2026-12-05T09:54:00Z", "json": summary},
+        },
+    }
+    legacy = verify_espn_native_lineup_coverage(
+        espn, fm, source_cutoff="2026-12-05T10:00:00Z",
+    )
+    assert legacy["historical_fixture_denominator"] == 0
+    assert legacy["native_espn_starting_xi_matches"] == 0
+
+    rolled_forward = verify_espn_native_lineup_coverage(
+        espn, fm, source_cutoff="2026-12-05T10:00:00Z",
+        historical_gws=list(range(1, 13)),
+    )
+    assert rolled_forward["historical_fixture_denominator"] == 1
+    assert rolled_forward["native_espn_starting_xi_matches"] == 1
+    assert rolled_forward["status"] == "VERIFIED_ESPN_NATIVE_XI_ONLY"
+
+
 def test_occurrence_bound_tactical_history_is_descriptive_not_numeric():
     _check_espn_native_lineup_coverage_regression()
     _check_t1_fotmob_public_ssr_under_original_budget()
@@ -514,6 +615,49 @@ def test_occurrence_bound_tactical_history_is_descriptive_not_numeric():
     _check_t1_three_way_duplicate_tactical_records_never_re_admit_conflict()
 
 
+def test_all_clubs_tactical_coverage_scopes_full_20_club_universe_past_gw6():
+    """Part A requirement: 'verify all 20 Premier League clubs'. The existing
+    coverage test only exercised the legacy GW1-GW6 window. Prove the same
+    full-league scoping (all 20 clubs, no silent drop) holds when
+    `historical_gws` is a genuinely rolled-forward late-season window,
+    not just the legacy default."""
+    from src.engines.v12_gw1_gw6_history_context import _all_clubs_tactical_coverage
+
+    full_league = {
+        "teams": [{"id": team, "name": f"Club {team}"} for team in range(1, 21)],
+        "elements": [{"id": team, "team": team} for team in range(1, 21)],
+    }
+    late_season_gws = list(range(1, 16))  # GW1 through GW15, dynamic window.
+    fixtures = [
+        {"id": gw * 10 + i, "event": gw, "team_h": 2 * i + 1,
+         "team_a": 2 * i + 2, "finished": True}
+        for gw in late_season_gws for i in range(10)
+    ]
+    # One verified tactical observation per club, from that club's actual
+    # GW1 fixture (team t plays fixture id 10 + (t-1)//2 at GW1, per the
+    # `team_h = 2*i+1, team_a = 2*i+2` pairing above) -- so every one of the
+    # 20 clubs has exactly one observed fixture out of 15 expected.
+    tactical = [
+        {"team_id": team, "fixture_id": 10 + (team - 1) // 2, "gw": 1,
+         "manager": f"Coach {team}", "formation": "4-3-3",
+         "source_snapshot_sha256": "c" * 64,
+         "verified_player_roles": {}, "unverified_native_starter_ids": [],
+         "verified_bench_players": {}, "verified_unavailable_players": {}}
+        for team in range(1, 21)
+    ]
+    league = _all_clubs_tactical_coverage(full_league, fixtures, tactical, late_season_gws)
+    assert league["historical_gws"] == late_season_gws
+    assert league["scoped_club_count"] == 20
+    assert len(league["clubs"]) == 20
+    assert {club["team_id"] for club in league["clubs"]} == set(range(1, 21))
+    # Each club: 15 expected finalized fixtures (one per GW in the window),
+    # 1 verified -- proves the window reaches GW15, not just GW1-GW6.
+    for club in league["clubs"]:
+        assert club["finalized_official_fixture_count"] == 15
+        assert club["verified_tactical_team_fixture_count"] == 1
+        assert club["coach_formation_coverage"] == "RETROSPECTIVE_PARTIAL"
+
+
 def test_v6_fotmob_adapter_normalizes_declared_match_details_without_fuzzy_join():
     from src.runtime_v6.domains.acquisition.source_native import _fotmob
 
@@ -571,6 +715,38 @@ def test_v6_fotmob_adapter_normalizes_declared_match_details_without_fuzzy_join(
     with pytest.MonkeyPatch.context() as patch:
         _check_t1_fotmob_backfill_uses_original_v6_poll_and_keeps_immutable_source_sha(patch)
         _check_t1_fotmob_budget_and_provider_failure_stay_partial(patch)
+
+
+def test_fotmob_rolling_window_tracks_most_recent_finished_rounds_without_static_config():
+    """BARATAYUDA 6.6 generalization: without an explicit `historical_gws`
+
+    list in config, the backfill window must roll forward on its own,
+    using only the provider's own most-recently-finished rounds already
+    present in this exact league feed -- not a frozen config list.
+    """
+    league = {
+        "details": {"id": 47, "selectedSeason": "2026/2027"},
+        "matches": [
+            _match(201, gw=11), _match(202, gw=12), _match(203, gw=13),
+            _match(204, gw=14), _match(205, gw=15), _match(206, gw=16),
+            _match(207, gw=17, finished=False),
+            # Older rounds outside the trailing window must be excluded.
+            _match(190, gw=1), _match(191, gw=2),
+        ],
+    }
+    cfg = {
+        "rolling_window_size": 6,
+        "priority_native_team_ids": [8455],
+    }
+    # No "historical_gws" key at all: this is the live production config
+    # shape after this generalization (config/v6/source_registry.json).
+    assert "historical_gws" not in cfg
+    assert finalized_match_ids(league, cfg) == [201, 202, 203, 204, 205, 206]
+    # The static legacy path must still work exactly as before when a
+    # config explicitly sets historical_gws (back-compat for any caller
+    # that still pins a fixed list).
+    legacy_cfg = {"historical_gws": [11, 12, 13], "priority_native_team_ids": [8455]}
+    assert finalized_match_ids(league, legacy_cfg) == [201, 202, 203]
 
 
 

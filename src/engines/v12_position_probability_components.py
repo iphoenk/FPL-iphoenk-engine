@@ -1103,9 +1103,61 @@ def _optional_probability(
     return None
 
 
+def _classify_duty_order(order: Any) -> str:
+    try:
+        order_int = int(order) if order is not None else None
+    except (TypeError, ValueError):
+        order_int = None
+    if order_int is None:
+        return "NOT_LISTED"
+    if order_int == 1:
+        return "FIRST_CHOICE"
+    if order_int == 2:
+        return "SECOND_CHOICE"
+    if order_int >= 3:
+        return "RESERVE_OPTION"
+    return "NOT_LISTED"
+
+
+def _current_verified_set_piece_duty(
+    official_player: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """BARATAYUDA V12-R Part D: the current, officially-verified set-piece
+    duty order (official bootstrap penalties/corners/direct-free-kick
+    order fields), reported as a plain category -- never as a probability.
+
+    This deliberately never produces a number that multiplies into
+    lambda_set_piece90 or any other rate: converting a verified ordinal
+    rank into a fitted probability would itself be exactly the kind of
+    numerical advantage from (at best only partially verified, since a
+    listed order can go stale between official updates) taker information
+    that Part D's mandate explicitly prohibits assigning. It exists purely
+    so the current verified taker fact is visible alongside the existing,
+    genuinely-scoring backward-looking lambda_set_piece90 (which already
+    reflects the player's own accumulated set-piece goal history) and the
+    still-dormant, fully-gated P_taker probabilistic chain below -- without
+    collapsing the three into one another.
+    """
+    if official_player is None:
+        return None
+    return {
+        "penalty_duty": _classify_duty_order(official_player.get("penalties_order")),
+        "corner_indirect_fk_duty": _classify_duty_order(
+            official_player.get("corners_and_indirect_freekicks_order")
+        ),
+        "direct_fk_duty": _classify_duty_order(
+            official_player.get("direct_freekicks_order")
+        ),
+        "source": "OFFICIAL_FPL_BOOTSTRAP",
+        "is_probability": False,
+        "numerically_applied_to_lambda": False,
+    }
+
+
 def _set_piece_process(
     advanced: Mapping[str, Any],
     goal_process: Mapping[str, Any],
+    official_player: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     event_rate = advanced.get("set_piece_event_rate_per_match")
     p_set_piece = (
@@ -1168,6 +1220,9 @@ def _set_piece_process(
         "taker_uncertainty_probabilistic": True,
         "hardcoded_taker": False,
         "missing_component_imputed_as_zero": False,
+        "current_verified_taker_duty": _current_verified_set_piece_duty(
+            official_player
+        ),
     }
 
 
@@ -1867,7 +1922,7 @@ def enhance_fixture_projection(
         "creation_process": creation_process,
         "penalty_process": penalty_process,
         "set_piece_process": _set_piece_process(
-            advanced, goal_process
+            advanced, goal_process, official_player=player
         ),
         "linkup": contextual.get("linkup_network"),
         "position_priority": {

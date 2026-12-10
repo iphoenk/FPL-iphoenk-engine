@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "contract": "V12R_UNIVERSE_WORKLOAD_ROTATION_INTELLIGENCE_V1",
+  "feature_flag": "V12R_WORKLOAD_ROTATION_INTELLIGENCE",
+  "enabled": false,
+  "calibration_status": "NOT_CALIBRATED",
+  "note": "BARATAYUDA V12-R Part B. Additive, feature-flagged, disabled by default in production. Assembles already-canonical V6-sourced per-player evidence (competitive_load.py physical workload, v12_gw1_gw6_history_context.py club-level tactical pattern, v12_rotation_risk.py generalized fitness/injury-risk news, v12_player_minutes.py starting-security posterior, plus a new descriptive importance/replacement lookup) into five separated dimensions across the whole canonical player universe. Never computes a competing congestion_factor or xmins/xPts number -- that remains v12_stageb_evidence.py's xmins_context_overlay. Attaching this output never mutates the canonical projections object; callers must attach it only to a copy/shadow surface, mirroring v12_stagec_universe_scanner.py::prepare_stagec_projection_copy()'s existing pattern for Stage B evidence. Missing per-player evidence is explicit UNKNOWN with a reason, never a fabricated zero. Set enabled=true only after real acceptance evidence (BARATAYUDA Part E) is produced; until then this stays a shadow/diagnostic feature even when the flag is flipped on, because calibration_status is NOT_CALIBRATED.",
+  "governance": {
+    "no_second_congestion_owner": true,
+    "congestion_factor_owner": "v12_stageb_evidence.xmins_context_overlay",
+    "no_fabricated_coefficients": true,
+    "missing_evidence_is_unknown_not_zero": true,
+    "no_blanket_fixture_congestion_penalty": true,
+    "wired_into_canonical_mean": false,
+    "shadow_only": true,
+    "reuses_existing_mechanisms_only": true,
+    "does_not_replace_v12_stageb_evidence_or_v12_stagec_universe_scanner": true
+  }
+}

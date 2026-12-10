@@ -43,6 +43,9 @@ from src.engines.v12_mini_league_overlay import (
 from src.engines.v12_monte_carlo import (
     attach_monte_carlo_to_package_utility,
     canonical_package_seed,
+    load_adaptive_mc_config,
+    mc_invocation_policy,
+    resolve_adaptive_mc_tier,
     run_package_monte_carlo,
 )
 from src.engines.v12_formation_monte_carlo import run_formation_monte_carlo
@@ -862,6 +865,82 @@ _PROFILED_STAGE_NAMES = frozenset(
 )
 
 
+def _run_or_skip_package_monte_carlo(
+    *,
+    projections: Mapping[str, Any],
+    package_utility: Mapping[str, Any],
+    mc_route_ids: Sequence[str],
+    seed: int,
+    input_snapshot_id: str,
+    selected_route_id: str,
+    generated_at: str | None,
+) -> dict[str, Any]:
+    """BARATAYUDA V12-R Phase 6/18 (Adaptive Monte Carlo, shadow-flagged).
+
+    Feature flag: config/intelligence/v12r_adaptive_monte_carlo.json "enabled".
+    Default is False, in which case this is byte-for-byte the pre-existing
+    call: run_package_monte_carlo(..., actual_paths=500_000, canonical=True).
+    No legacy behavior changes unless the flag is explicitly turned on.
+
+    When enabled, this consults the existing mc_invocation_policy() (already
+    used elsewhere, e.g. lineup_governance.py) for the selected route, maps
+    its status to a tier via resolve_adaptive_mc_tier(), and either:
+      - MC-OFF: skips the simulation call entirely and returns an explicit
+        NOT_RUN result (BARATAYUDA 10.5 graceful degradation; the existing
+        report_qa.py MC gate already accepts execution_state == "NOT_RUN"
+        with a "reason").
+      - any other tier: calls the UNCHANGED run_package_monte_carlo with
+        that tier's actual_paths/canonical instead of the hardcoded 500k.
+    """
+    adaptive_cfg = load_adaptive_mc_config()
+    if not adaptive_cfg.get("enabled"):
+        return run_package_monte_carlo(
+            projections,
+            package_utility,
+            actual_paths=500_000,
+            seed=seed,
+            input_snapshot_id=input_snapshot_id,
+            route_ids=mc_route_ids,
+            selected_route_id=selected_route_id,
+            canonical=True,
+            generated_at=generated_at,
+        )
+
+    policy = mc_invocation_policy(package_utility, route_id=selected_route_id)
+    tier = resolve_adaptive_mc_tier(str(policy.get("status")), cfg=adaptive_cfg)
+
+    if tier["tier"] == "MC-OFF":
+        return {
+            "model_owner": "V12_MONTE_CARLO",
+            "model_id": "v12_correlated_monte_carlo",
+            "execution_state": "NOT_RUN",
+            "canonical_pass": False,
+            "actual_paths": 0,
+            "selected_route_id": selected_route_id,
+            "route_ids": list(mc_route_ids),
+            "reason": (
+                "V12R_ADAPTIVE_MC_OFF: invocation_policy status="
+                f"{policy.get('status')} resolved to tier MC-OFF "
+                "(BARATAYUDA 10.1/10.3: not activated merely because the "
+                "report is DEEP)"
+            ),
+            "generated_at": generated_at,
+        }
+
+    return run_package_monte_carlo(
+        projections,
+        package_utility,
+        actual_paths=tier["actual_paths"],
+        seed=seed,
+        input_snapshot_id=input_snapshot_id,
+        route_ids=mc_route_ids,
+        selected_route_id=selected_route_id,
+        canonical=tier["canonical"],
+        generated_at=generated_at,
+        checkpoint_schedule=tier.get("checkpoints"),
+    )
+
+
 def _stage_profile_path(name: str) -> Path | None:
     raw = str(os.environ.get("V12_STAGE_PROFILE_DIR") or "").strip()
     if not raw or name not in _PROFILED_STAGE_NAMES:
@@ -1286,6 +1365,11 @@ def _analytics_production_acceptance(
             # This advisory cutoff is not a GW historical predeadline witness.
             observation_cutoff_at=prefetch.get("generated_at"),
             tactical_observation=observation,
+            # Roll the 6-GW advisory window forward with the season instead
+            # of pinning it to GW1-6: derive it from the same dynamically
+            # computed historical_gws already used for the official coverage
+            # gate above, rather than the function's own GW1-6 default.
+            historical_gws=historical_gws if isinstance(historical_gws, list) else None,
         )
     else:
         history["retrospective_context"] = {
@@ -1325,11 +1409,16 @@ def _analytics_production_acceptance(
     )
     modal_count = resolution_audit["modal_probability_count"]
     low_resolution = resolution_audit["status"] != "FULL_RESOLUTION"
-    historical_range = str(history.get("historical_range") or "")
-    historical_coverage_status = (
-        "PASS" if historical_range == "GW1-GW6" and history.get("all_historical_gws_finalized") is True
-        else "PARTIAL"
-    )
+    # `history["status"]` above is already the correctly dynamic gate: it is
+    # PARTIAL whenever `historical_gws != list(range(1, required_gw))` (see
+    # `reject`/`PLANNING_GW_HISTORY_RANGE_MISMATCH` above) or
+    # `all_historical_gws_finalized` is not True. Previously this was
+    # recomputed independently against a hardcoded `historical_range ==
+    # "GW1-GW6"` literal, which only ever matched during the early-season
+    # GW7 planning window this was written for -- past GW7 it always
+    # evaluated PARTIAL regardless of real coverage. Reuse the already-
+    # correct upstream status instead of re-deriving a frozen one.
+    historical_coverage_status = "PASS" if history.get("status") == "PASS" else "PARTIAL"
     temporal_status = "PASS" if not any(
         "future" in str(reason).lower() or "leak" in str(reason).lower()
         for reason in history.get("coverage_rejection_reasons") or []
@@ -8122,6 +8211,7 @@ def run_deep(
                     availability_evidence_by_player
                 ),
                 availability_evidence_cutoff_at=report_slot,
+                official_fixtures=fixtures,
             )
 
         def _stage2_projection_with_cache() -> dict[str, Any]:
@@ -8781,10 +8871,10 @@ def run_deep(
             monte_carlo = _stage(
                 ledger,
                 "P1_4_MONTE_CARLO",
-                lambda: run_package_monte_carlo(
-                    projections,
-                    package_utility,
-                    actual_paths=500_000,
+                lambda: _run_or_skip_package_monte_carlo(
+                    projections=projections,
+                    package_utility=package_utility,
+                    mc_route_ids=mc_route_ids,
                     seed=canonical_package_seed(
                         projections,
                         package_utility,
@@ -8800,11 +8890,9 @@ def run_deep(
                             }
                         )[:24]
                     ),
-                    route_ids=mc_route_ids,
                     selected_route_id=(
                         mc_route_ids[0] if mc_route_ids else "HOLD"
                     ),
-                    canonical=True,
                     generated_at=report_slot,
                 ),
                 required=True,
@@ -10002,6 +10090,62 @@ def run_deep(
             "pstart_walk_forward_diagnostic"
         ),
     )
+    # BARATAYUDA V12-R Part B: universe-wide workload/rotation intelligence.
+    # Disabled by default (config/intelligence/v12r_workload_rotation_intelligence.json);
+    # when disabled this whole block is skipped and the builder itself
+    # still returns an exact no-op, so there is no live-path cost or risk
+    # either way. Never touches `projections`/`all15_rows`/xmins/xPts --
+    # attached only as a read-only evidence section, same shadow-only
+    # pattern as v12_stagec_universe_scanner.py's Stage B attachment.
+    from src.engines.v12_universe_workload_rotation_intelligence import (
+        build_universe_workload_rotation_intelligence,
+        is_enabled as _workload_rotation_intelligence_enabled,
+    )
+    _workload_competitive_load_snapshot = None
+    _workload_tactical_coverage = None
+    _workload_rotation_news_by_element: dict[int, list[dict[str, Any]]] = {}
+    _workload_selection_evidence_by_element: dict[int, dict[str, Any]] = {}
+    if _workload_rotation_intelligence_enabled():
+        from src.engines.v12_player_minutes import build_player_selection_evidence
+
+        try:
+            from src.engines.competitive_load import build as _build_competitive_load_snapshot
+            _workload_competitive_load_snapshot = _build_competitive_load_snapshot()
+        except Exception:
+            _workload_competitive_load_snapshot = None
+        _workload_tactical_coverage = (
+            history_acceptance.get("retrospective_context") or {}
+        ).get("all_clubs_tactical_coverage")
+        for news_item in material_news:
+            if not isinstance(news_item, Mapping):
+                continue
+            pid = int(news_item.get("player_id") or news_item.get("element") or 0)
+            if pid > 0:
+                _workload_rotation_news_by_element.setdefault(pid, []).append(dict(news_item))
+        _match_rows_by_player: dict[int, list[dict[str, Any]]] = {}
+        for row in (foundation or {}).get("player_match_rows") or []:
+            if not isinstance(row, Mapping):
+                continue
+            pid = int(row.get("player_id") or row.get("element") or -1)
+            if pid > 0:
+                _match_rows_by_player.setdefault(pid, []).append(dict(row))
+        for element_row in bootstrap.get("elements") or []:
+            if not isinstance(element_row, Mapping):
+                continue
+            pid = int(element_row.get("id") or 0)
+            if pid > 0:
+                _workload_selection_evidence_by_element[pid] = build_player_selection_evidence(
+                    element_row, _match_rows_by_player.get(pid, []),
+                )
+    universe_workload_rotation_intelligence = build_universe_workload_rotation_intelligence(
+        bootstrap=bootstrap,
+        report_slot=report_slot,
+        competitive_load_snapshot=_workload_competitive_load_snapshot,
+        tactical_coverage=_workload_tactical_coverage,
+        rotation_news_by_element=_workload_rotation_news_by_element,
+        selection_evidence_by_element=_workload_selection_evidence_by_element,
+    )
+
     for evidence_section_id in ("S02", "S19"):
         evidence_section = sections.get(evidence_section_id)
         if not isinstance(evidence_section, Mapping):
@@ -10010,6 +10154,10 @@ def run_deep(
         if evidence_section_id == "S02":
             evidence_content["full_season_history"] = dict(history_acceptance)
         evidence_content["analytics_acceptance"] = dict(analytics_acceptance)
+        if evidence_section_id == "S19":
+            evidence_content["universe_workload_rotation_intelligence"] = (
+                universe_workload_rotation_intelligence
+            )
         evidence_section["content"] = evidence_content
 
     # Bind decision-critical visible sections to the exact producer payload

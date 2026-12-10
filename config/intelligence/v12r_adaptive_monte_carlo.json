@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "contract": "V12R_ADAPTIVE_MONTE_CARLO_V1",
+  "feature_flag": "V12R_ADAPTIVE_MONTE_CARLO",
+  "enabled": false,
+  "note": "BARATAYUDA V12-R Phase 6. Additive, feature-flagged mode map on top of the existing V12_CORRELATED_MONTE_CARLO_V1 engine (config/intelligence/v12_monte_carlo.json). Does not change canonical MC500K semantics: a tier below the canonical minimum_actual_paths already surfaces as execution_state=PARTIAL with degradation_reason=ACTUAL_PATHS_LT_CANONICAL_MINIMUM in the existing engine, which the existing report_qa.py gate already accepts. Each tier below also carries its own 'checkpoints' list, passed as the new optional checkpoint_schedule= override on run_correlated_monte_carlo/run_package_monte_carlo (default None, so every existing caller and the canonical MC-LEGACY tier are completely unaffected) -- this lets each tier's convergence diagnostic reach >=2 checkpoints and get a genuine PASS/INSUFFICIENT_STABILITY verdict instead of INSUFFICIENT_CHECKPOINTS by construction. This file does not alter run_correlated_monte_carlo's canonical-path behavior, run_package_monte_carlo's default behavior, or attach_monte_carlo_to_package_utility.",
+  "tiers": {
+    "MC-OFF": {
+      "actual_paths": 0,
+      "canonical": false,
+      "checkpoints": null,
+      "description": "Zero iterations. Default for routine monitoring and universe screening; no simulation call is made at all."
+    },
+    "MC-LITE": {
+      "actual_paths": 1000,
+      "canonical": false,
+      "checkpoints": [250, 500, 1000],
+      "description": "~1,000 paths. Starting configuration only, pending convergence/decision-quality validation (BARATAYUDA 10.2)."
+    },
+    "MC-STANDARD": {
+      "actual_paths": 10000,
+      "canonical": false,
+      "checkpoints": [2500, 5000, 10000],
+      "description": "~10,000 paths. Starting configuration only, pending convergence/decision-quality validation (BARATAYUDA 10.2)."
+    },
+    "MC-DEEP": {
+      "actual_paths": 50000,
+      "canonical": false,
+      "checkpoints": [12500, 25000, 50000],
+      "description": "~50,000 paths. Starting configuration only, pending convergence/decision-quality validation (BARATAYUDA 10.2)."
+    },
+    "MC-LEGACY": {
+      "actual_paths": 500000,
+      "canonical": true,
+      "checkpoints": null,
+      "description": "Canonical 500,000-path benchmark. Must remain reproducible (BARATAYUDA 3.2, 10.6); this is the only tier that sets canonical=true and the only one that keeps the engine's own default checkpoint schedule (checkpoints: null means 'do not override')."
+    }
+  },
+  "invocation_policy_to_tier": {
+    "MC_NOT_REQUIRED": "MC-OFF",
+    "MC_OPTIONAL": "MC-STANDARD",
+    "MC_REQUIRED": "MC-LEGACY"
+  }
+}

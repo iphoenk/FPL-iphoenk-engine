@@ -124,6 +124,7 @@ def _validated_rosters(
 
 def verify_espn_native_lineup_coverage(
     espn: Mapping[str, Any], fotmob: Mapping[str, Any], *, source_cutoff: str,
+    historical_gws: list[int] | None = None,
 ) -> dict[str, Any]:
     """Never call this a FotMob detail or verified Official FPL athlete lineup."""
     result: dict[str, Any] = {
@@ -154,12 +155,21 @@ def verify_espn_native_lineup_coverage(
     if cutoff is None or not isinstance(fixtures, list) or not isinstance(tactics, list):
         result["reason"] = "SOURCE_OR_CUTOFF_SCHEMA_UNAVAILABLE"
         return result
+    # `historical_gws` is the already-dynamic season-to-date window computed
+    # upstream by `build_retrospective_context()` (see the 6.6 rolling-window
+    # fix). When the caller doesn't pass it, fall back to the legacy
+    # GW1-GW6 literal this was originally written against, so existing
+    # callers that predate this parameter keep their current behavior.
+    allowed_rounds = (
+        set(historical_gws) if isinstance(historical_gws, list) and historical_gws
+        else set(range(1, 7))
+    )
     expected = {
         _int(row.get("official_fixture_id"))
         for row in fixtures if isinstance(row, Mapping)
         and row.get("identity_status") in {"EXACT", "VERIFIED_MANUAL"}
         and (row.get("status") or {}).get("finished") is True
-        and _int(row.get("round")) in range(1, 7)
+        and _int(row.get("round")) in allowed_rounds
         and _int(row.get("official_fixture_id")) is not None
     }
     original = {

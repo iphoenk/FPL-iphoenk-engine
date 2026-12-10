@@ -3121,6 +3121,63 @@ def mc_invocation_policy(
     }
 
 
+ADAPTIVE_MC_CONFIG_PATH = ROOT / "config" / "intelligence" / "v12r_adaptive_monte_carlo.json"
+ADAPTIVE_MC_CONTRACT = "V12R_ADAPTIVE_MONTE_CARLO_V1"
+
+
+def load_adaptive_mc_config() -> dict[str, Any]:
+    """BARATAYUDA V12-R Phase 6. Additive-only: this config layer never changes
+    the canonical engine's own config/behavior (config/intelligence/v12_monte_carlo.json,
+    run_correlated_monte_carlo, run_package_monte_carlo, attach_monte_carlo_to_package_utility)."""
+    payload = json.loads(ADAPTIVE_MC_CONFIG_PATH.read_text(encoding="utf-8"))
+    if payload.get("contract") != ADAPTIVE_MC_CONTRACT:
+        raise MonteCarloError("invalid V12R adaptive Monte Carlo contract")
+    return payload
+
+
+def resolve_adaptive_mc_tier(
+    invocation_status: str,
+    *,
+    cfg: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """BARATAYUDA V12-R Phase 6 (Adaptive Monte Carlo).
+
+    Maps an `mc_invocation_policy(...)["status"]` value
+    (MC_REQUIRED / MC_OPTIONAL / MC_NOT_REQUIRED) to a named simulation tier
+    and the `actual_paths`/`canonical` arguments the existing
+    `run_package_monte_carlo` already accepts unchanged.
+
+    This function does not run any simulation and does not mutate engine
+    state. When `enabled` is False in the adaptive config (the default),
+    callers should ignore the returned tier and keep existing legacy
+    behavior (unconditional canonical MC500K) — this function never raises
+    or forces that decision itself, so legacy call sites remain untouched
+    until a caller explicitly opts in.
+
+    A tier below the canonical minimum path count is not a new execution
+    state: `run_correlated_monte_carlo` already reports that as
+    `execution_state="PARTIAL"` with
+    `degradation_reason="ACTUAL_PATHS_LT_CANONICAL_MINIMUM"`, which the
+    existing `report_qa.py` MC gate already accepts (BARATAYUDA 10.5
+    graceful degradation). This resolver introduces no new report schema.
+    """
+    cfg = dict(cfg if cfg is not None else load_adaptive_mc_config())
+    tiers = dict(cfg.get("tiers") or {})
+    mapping = dict(cfg.get("invocation_policy_to_tier") or {})
+    tier_name = str(mapping.get(invocation_status, "MC-LEGACY"))
+    tier = dict(tiers.get(tier_name) or tiers.get("MC-LEGACY") or {})
+    checkpoints = tier.get("checkpoints")
+    return {
+        "adaptive_enabled": bool(cfg.get("enabled")),
+        "tier": tier_name,
+        "actual_paths": _i(tier.get("actual_paths"), 500_000),
+        "canonical": bool(tier.get("canonical", True)),
+        "checkpoints": (
+            [int(x) for x in checkpoints] if isinstance(checkpoints, (list, tuple)) else None
+        ),
+    }
+
+
 def run_correlated_monte_carlo(
     projections: Mapping[str, Any],
     route_definitions: Sequence[Mapping[str, Any]],
@@ -3134,7 +3191,14 @@ def run_correlated_monte_carlo(
     selected_route_id: str | None = None,
     factual_snapshot_timestamps: Mapping[str, Any] | None = None,
     factual_artifact_fingerprints: Mapping[str, str] | None = None,
+    checkpoint_schedule: Sequence[int] | None = None,
 ) -> dict[str, Any]:
+    """`checkpoint_schedule` (BARATAYUDA V12-R Phase 6 addition): optional
+    override for the convergence checkpoint list, used only by the
+    adaptive-tier path (see resolve_adaptive_mc_tier). When None (the
+    default, and the only value any pre-existing caller ever passes), the
+    canonical checkpoint derivation below is completely unchanged -- this
+    parameter cannot alter canonical MC500K evidence."""
     cfg = load_config()
     validate_methodology_weights(CANONICAL_WEIGHTS, authority=CANONICAL_AUTHORITY)
     canonical_cfg = dict(cfg.get("canonical") or {})
@@ -3334,9 +3398,10 @@ def run_correlated_monte_carlo(
                     np.mean(winners == index)
                 )
 
-        checkpoints = [
-            int(x)
-            for x in (
+        checkpoint_source = (
+            checkpoint_schedule
+            if checkpoint_schedule is not None
+            else (
                 canonical_cfg.get("checkpoints")
                 or [
                     50_000,
@@ -3345,8 +3410,8 @@ def run_correlated_monte_carlo(
                     500_000,
                 ]
             )
-            if int(x) <= actual_paths
-        ]
+        )
+        checkpoints = [int(x) for x in checkpoint_source if int(x) <= actual_paths]
         if actual_paths not in checkpoints:
             checkpoints.append(actual_paths)
         checkpoints = sorted(set(checkpoints))
@@ -3534,6 +3599,7 @@ def run_package_monte_carlo(
     selected_route_id: str | None = None,
     canonical: bool = True,
     generated_at: str | None = None,
+    checkpoint_schedule: Sequence[int] | None = None,
 ) -> dict[str, Any]:
     definitions = package_route_definitions(package_utility, route_ids=route_ids)
     rental_ids = {
@@ -3558,6 +3624,7 @@ def run_package_monte_carlo(
             or "HOLD"
         ),
         generated_at=generated_at,
+        checkpoint_schedule=checkpoint_schedule,
     )
     out["package_integration"] = {
         "p1_2_owner": "V12_PACKAGE_UTILITY",

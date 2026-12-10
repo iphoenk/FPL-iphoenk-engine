@@ -18,6 +18,7 @@ from src.engines.v12_player_events import (
 from src.engines.v12_player_minutes import estimate_xmins
 from src.engines.v12_player_minutes import build_player_selection_evidence
 from src.engines.v12_injury_availability import derive_gw_availability
+from src.engines.v12_opponent_intelligence import attach_opponent_context_keys
 from src.engines.v12_position_probability_components import (
     build_dynamic_matchup_vector,
     build_global_position_calibration,
@@ -53,6 +54,7 @@ def build(
         int | str, Sequence[Mapping[str, Any]]
     ] | None = None,
     availability_evidence_cutoff_at: str | None = None,
+    official_fixtures: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     cfg = load_event_config()
     published_horizons = [
@@ -518,6 +520,19 @@ def build(
                         else "AWAY"
                     ),
                 }
+                if official_fixtures is not None:
+                    # BARATAYUDA V12-R Part C: additive, feature-flagged
+                    # opponent_* keys for the already-existing, already-live
+                    # build_dynamic_matchup_vector() mechanism-residual
+                    # layer (see v12_opponent_intelligence.py docstring).
+                    # Exact no-op when the feature flag is disabled, or
+                    # when the caller does not supply official_fixtures.
+                    current_context = attach_opponent_context_keys(
+                        current_context,
+                        fixtures=official_fixtures,
+                        team_strength_payload=strength,
+                        opponent_team_id=opponent_id,
+                    )
                 contextual = build_contextual_dynamics(
                     match_rows_by_player.get(element, []),
                     player_id=element,

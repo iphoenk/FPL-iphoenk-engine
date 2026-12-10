@@ -1,4 +1,6 @@
-from src.engines.competitive_load import _state, load_config
+from datetime import datetime, timedelta, timezone
+
+from src.engines.competitive_load import _counts, _state, load_config
 
 
 def test_competitive_load_state_contract_is_exact():
@@ -23,6 +25,26 @@ def test_dense_schedule_is_congested_without_blanket_high_risk():
 
 def test_long_rest_is_rested():
     assert _state(168, 90, 0, 1, 2) == "RESTED"
+
+
+def test_counts_adds_21_day_workload_window_without_breaking_7_and_14():
+    """Part B asks for explicit 7/14/21-day physical-workload windows,
+    distinct from the 6-GW tactical window and season-to-date. The 21-day
+    count must be additive: a fixture 18 days old counts toward 21 days but
+    not 14, while the existing 7/14-day counts stay exactly as before."""
+    anchor = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+
+    def _fixture(days_ago: float) -> dict:
+        return {"kickoff_time": (anchor - timedelta(days=days_ago)).isoformat()}
+
+    fixtures = [_fixture(3), _fixture(10), _fixture(18), _fixture(40)]
+    seven, fourteen, twenty_one = _counts(fixtures, anchor)
+    assert seven == 1
+    assert fourteen == 2
+    assert twenty_one == 3
+
+    # No anchor: every count stays 0, not a fabricated default.
+    assert _counts(fixtures, None) == (0, 0, 0)
 
 
 def test_governance_forbids_direct_prediction_mutation():

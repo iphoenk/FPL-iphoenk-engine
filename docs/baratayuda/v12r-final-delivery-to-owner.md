@@ -1,0 +1,197 @@
+# BARATAYUDA V12-R — Final Delivery to Owner (this working pass)
+
+Per Section 22 of the mandate. This is an executive summary; detailed technical
+evidence lives in the repository artifacts cited throughout (Section 20
+coverage table at the end).
+
+## 1. Actual implementation status
+
+Done and merged into `baratayuda-v12r-phase0-audit` (PR #1230, currently green,
+not yet merged to `main`):
+
+- Phase 0: repository inventory + partial dependency/baseline audit (`v12r-gap-analysis.md`).
+- Phase 2: Football Intelligence (6.1–6.9) existence audit against the mandate's
+  literal text, two confirmed gaps.
+- Phases 3/4/8/9: rapid existence survey — Universe Screening, Decision
+  Optimizer, Backtesting confirmed to have mature named infrastructure; Phase 7
+  confirmed blocked.
+- Phase 5: scenario-package relabeling of the existing canonical xPts engine,
+  plus two genuinely new, additive scoring inputs (disciplinary and
+  goals-conceded deductions).
+- Phase 10: confirmed routine monitoring is MC-OFF by source inspection.
+- Phase 12: real measured performance numbers (not fabricated).
+- Phase 13.5: QA-gate MC-OFF acceptance proven end-to-end with a new test.
+- Phase 19: honest production-acceptance gate matrix.
+- Two real CI defects found and fixed as a direct consequence of this
+  session's own changes (governance test-count baseline; documentation-sync
+  PR/README timestamp lockstep), both verified fixed on the live HEAD SHA.
+
+Not done: Phase 1 deep V6 contract work, Phase 6 (reporting changes beyond
+what already exists), Phase 11, Phase 14's actual deployment activation,
+Phases 15–18, deeper Phase 3/4/8/9 behavioral (not just existence)
+verification. Phase 7 and the private-credential portions of Phase 19 remain
+blocked, not attempted.
+
+## 2. What changed
+
+- `src/engines/v12_player_events.py`: three new, additive, read-only/advisory
+  functions (`derive_expected_points_scenario_package`,
+  `estimate_disciplinary_rate` / `expected_disciplinary_deduction`,
+  `estimate_goals_conceded_deduction`). None of them alter
+  `project_player_fixture`'s own existing numeric output — confirmed by a
+  before/after byte-identity test, not assumed.
+- `src/platform/v12_governance_shards.py`: `BASELINE_TOTAL` 1726 → 1791, a
+  necessary consequence of this session's own +65 test nodes, attributed
+  precisely via an `origin/main` worktree comparison before changing it.
+- `README.md`: documentation-sync changelog entries for the above, keeping the
+  repo's own fail-closed documentation-sync gate honest instead of bypassed.
+- 7 new documentation artifacts under `docs/baratayuda/` (this pass).
+- 13 new tests (`test_player_events_posterior_predictive.py`, D1–D13), 1 new
+  integration test (`test_fpl_master_v12_decision_conformance.py::test_AA`).
+
+## 3. What was reused
+
+- The canonical xPts engine itself: it already computed a full discrete joint
+  predictive PMF with governed quantiles before this pass touched it — the
+  Phase 5 "lightweight expected-points engine" ask was already substantially
+  satisfied, so nothing was rebuilt.
+- The existing `validate_v12_decision_semantics` QA gate's NOT_RUN/PARTIAL
+  branches — Phase 13.5's "refactor QA so analytical path can pass without
+  mandatory simulation" ask was already built; this pass proved it rather than
+  re-implementing it.
+- The existing 20-seed shadow-execution benchmark data for Phase 12 — no new
+  synthetic benchmark was invented.
+- Existing Universe Screening, Decision Optimizer and Backtesting modules
+  (Phases 3/4/8/9) — confirmed present and named, not rebuilt.
+
+## 4. What remains legacy
+
+- `src/models/projection_components.py` / `historical_projection.py` remain in
+  place as the legacy/migration-oracle path; they were not removed or
+  deprecated this pass (that was never in scope here).
+- The canonical MC500K benchmark evidence itself was read, not regenerated or
+  altered.
+- No Phase 14 feature flags beyond the pre-existing
+  `V12R_ADAPTIVE_MONTE_CARLO` were introduced. Reasoned decision, stated
+  plainly rather than silently skipped: the mandate's Phase 14 flag list
+  (`V12R_FOOTBALL_INTELLIGENCE`, `V12R_ANALYTICAL_DECISION_PATH`,
+  `V12R_MINILEAGUE_INTELLIGENCE`, `V12R_SHADOW_MODE`,
+  `V12R_PRODUCTION_MODE`) gates functionality that, per Phases 2–9's own
+  audits, mostly *already exists* in the repo rather than being newly built
+  this pass. Wiring in empty flags with no real gated behavior behind them —
+  just to match a name on a list — is exactly the kind of cosmetic,
+  non-functional change BARATAYUDA's own anti-fabrication discipline would
+  reject. `V12R_ADAPTIVE_MONTE_CARLO` is the one flag in that list with real,
+  tested gated behavior, and it predates this pass.
+
+## 5. Measured runtime, before and after
+
+From `docs/baratayuda/v12r-phase12-performance-engineering.md`, itself built
+from the real 20-seed shadow-execution record (not a new benchmark):
+
+| Mode | Mean wall time | vs MC-LEGACY | Convergence |
+|---|---|---|---|
+| MC-LEGACY | 2.074 s | baseline | — |
+| MC-DEEP | 0.282 s | −86.4% | 20/20 PASS |
+| MC-STANDARD | 0.075 s | −96.4% | 14/20 PASS |
+| MC-LITE | 0.041 s | −98.0% | 4/20 PASS |
+
+## 6. Measured compute reduction
+
+Wall-clock time is the only dimension actually measured (above). CPU time,
+memory, and cache-hit-rate were explicitly flagged as NOT captured back in
+the Phase 0 gap analysis (GitHub-hosted runners don't expose them without
+added instrumentation this pass did not build) — repeated here so it isn't
+silently forgotten.
+
+## 7. Decision-quality comparison
+
+**Not measured.** The only quality-adjacent signal available is the
+convergence PASS rate in the table above (MC-DEEP 20/20 vs MC-STANDARD 14/20
+vs MC-LITE 4/20), which is a *numerical-convergence* proxy, not a measurement
+of downstream decision accuracy or outcome quality. Treat the faster modes'
+speed advantage as coming with materially weaker convergence evidence, not
+as a free win. A real decision-quality comparison (e.g., backtested
+recommendation accuracy MC-ON vs MC-OFF) was not attempted this pass.
+
+## 8. V6 data readiness
+
+Per the Phase 19 DATA gate: freshness and competition-coverage claims rest on
+prior, dated README entries (ESPN acquisition, identity-gap classification)
+that were **not** re-verified by execution in this pass. Two of three RED
+providers (Understat, FotMob) are confirmed durable rejections, not transient
+— a known, bounded gap, not full coverage. The private owner-team baseline
+(team 3462711) is **BLOCKED**: not available in this sandbox.
+
+## 9. Production acceptance gates
+
+Full detail in `docs/baratayuda/v12r-phase19-production-acceptance-gates.md`.
+Summary: CODE and the MC-OFF analytical MODEL path are solidly verified;
+PERFORMANCE is measured and reported honestly, including its weaker modes;
+DATA's private baseline and all of COMPETITIVE INTELLIGENCE are BLOCKED on
+credentials; TRIGGER and NATURAL PRODUCTION cannot be satisfied from any
+sandbox by construction. **Declared status: READY_WITH_LIMITATIONS at best,
+NOT_READY for a full-system declaration. `FULL_GREEN_PROD` is explicitly not
+claimed.**
+
+## 10. Remaining concrete blockers
+
+1. **Private FPL credentials** (team 3462711, mini-league 9477) — needed for
+   Phase 7, the DATA gate's private baseline, and all of COMPETITIVE
+   INTELLIGENCE. Owner action: either provide credentials to a session that
+   can reach them, or run/verify this slice in an environment that already
+   has them.
+2. **TRIGGER / NATURAL PRODUCTION verification** — requires the owner's own
+   observation of the live deployment over real elapsed time (at least three
+   genuine due occurrences). No sandbox can substitute for this.
+3. **6.1 last-three-appearances vs last-three-fixtures separation** — confirmed
+   absent in `src/`, not yet built.
+4. **6.6 coach pattern layer and press-conference ingestion** — raw evidence
+   exists, longitudinal pattern layer and press-conference ingestion do not.
+5. **Set-piece intelligence, tactical matchup, decision-quality regression
+   testing** — not yet audited or measured at all in this pass (distinct from
+   "confirmed absent" — genuinely unassessed).
+
+## 11. Deployment and rollback references
+
+Nothing deployed or activated this pass. The two code changes are:
+
+- The three new `v12_player_events.py` functions: inert until something calls
+  them — nothing in the canonical mean or any live report currently does.
+  Rollback, if ever needed, is deleting the functions and their tests; no
+  config or flag flip is required because nothing consumes them yet.
+- The `v12_governance_shards.py` baseline bump and the README documentation-
+  sync entries: process/governance-only, reversible by reverting the two
+  respective commits (`bc93ae5`, `08c2504`/`2ac8b2a`) — doing so would simply
+  restore the prior (now-incorrect) baseline and a stale changelog, so there
+  is no operational reason to roll either back.
+
+No new feature flags were introduced (see Section 4), so there is nothing new
+to toggle off in production.
+
+---
+
+## Section 20 artifact coverage (for reference, not duplicated elsewhere)
+
+| # | Required artifact | Status | Where |
+|---|---|---|---|
+| 1 | V12-R architecture specification | PARTIAL (pre-existing, not BARATAYUDA-specific) | `docs/v12/FPL_V12_DELIVERY_ARCHITECTURE_PLAN_REV6.md` |
+| 2 | Repository gap analysis | DONE (Phase 0 only) | `docs/baratayuda/v12r-gap-analysis.md` |
+| 3 | V6 factual data contract assessment | NOT DONE this pass | — |
+| 4 | Module dependency map | PARTIAL (pre-existing + Phase 0 Monte Carlo coupling) | `docs/v12/FPL_V12_CACHE_DEPENDENCY_MATRIX.md`, `v12r-gap-analysis.md` |
+| 5 | Football Intelligence implementation | AUDITED, 2 gaps confirmed, not newly built | `v12r-phase2-football-intelligence-audit.md` |
+| 6 | Position-specific universe screening | EXISTENCE CONFIRMED, not newly built | `v12r-phase3-9-rapid-existence-survey.md` |
+| 7 | Lightweight expected-points engine | EXTENDED (additive) | `v12_player_events.py`, this pass |
+| 8 | Adaptive Monte Carlo interface | EXISTS (predates this pass) | `test_monte_carlo_engine.py`, `test_integrated_report_runner.py` |
+| 9 | Mini-league Competitive Intelligence | BLOCKED | Phase 19 |
+| 10 | Decision optimizer | EXISTENCE CONFIRMED | `v12r-phase3-9-rapid-existence-survey.md` |
+| 11 | Decision journal | NOT DONE this pass | — |
+| 12 | Backtesting report | EXISTENCE CONFIRMED, not executed | `v12r-phase3-9-rapid-existence-survey.md` |
+| 13 | Performance benchmark | DONE (measured, not invented) | `v12r-phase12-performance-engineering.md` |
+| 14 | Test coverage report | DONE (via governance shard manifest) | `v12_governance_shards.py` coverage output |
+| 15 | Deployment evidence | N/A — nothing deployed this pass | Section 11 above |
+| 16 | Production acceptance matrix | DONE | `v12r-phase19-production-acceptance-gates.md` |
+| 17 | Rollback procedure | DONE (inline, Section 11) | this document |
+| 18 | Updated native reporting contract | NOT DONE this pass | — |
+
+**FOOTBALL FIRST. EVIDENCE DRIVEN. SIMULATION ASSISTED.**

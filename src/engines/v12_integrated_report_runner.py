@@ -1409,11 +1409,16 @@ def _analytics_production_acceptance(
     )
     modal_count = resolution_audit["modal_probability_count"]
     low_resolution = resolution_audit["status"] != "FULL_RESOLUTION"
-    historical_range = str(history.get("historical_range") or "")
-    historical_coverage_status = (
-        "PASS" if historical_range == "GW1-GW6" and history.get("all_historical_gws_finalized") is True
-        else "PARTIAL"
-    )
+    # `history["status"]` above is already the correctly dynamic gate: it is
+    # PARTIAL whenever `historical_gws != list(range(1, required_gw))` (see
+    # `reject`/`PLANNING_GW_HISTORY_RANGE_MISMATCH` above) or
+    # `all_historical_gws_finalized` is not True. Previously this was
+    # recomputed independently against a hardcoded `historical_range ==
+    # "GW1-GW6"` literal, which only ever matched during the early-season
+    # GW7 planning window this was written for -- past GW7 it always
+    # evaluated PARTIAL regardless of real coverage. Reuse the already-
+    # correct upstream status instead of re-deriving a frozen one.
+    historical_coverage_status = "PASS" if history.get("status") == "PASS" else "PARTIAL"
     temporal_status = "PASS" if not any(
         "future" in str(reason).lower() or "leak" in str(reason).lower()
         for reason in history.get("coverage_rejection_reasons") or []

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from src.engines.v12_integrated_report_runner import (
@@ -5,6 +6,71 @@ from src.engines.v12_integrated_report_runner import (
     _s08_acceptance_from_canonical,
 )
 from src.engines.v12_deep_delivery import validate_s19_canonical_binding
+
+
+def test_historical_coverage_rolls_forward_past_gw7_instead_of_staying_partial(tmp_path: Path):
+    """Part A fix: HISTORICAL_COVERAGE in the live integrated-report runner
+
+    previously re-derived its own check against a hardcoded
+    `historical_range == "GW1-GW6"` literal, which only ever matched during
+    the early-season GW7 planning window this was written for. Past GW7 it
+    would always read PARTIAL regardless of real, verified coverage. It
+    must now reuse the already-correct, dynamically computed
+    `PLANNING_GW_HISTORY_RANGE_MISMATCH` gate (`historical_gws ==
+    list(range(1, required_gw))`), so a fully verified late-season
+    occurrence reads PASS.
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "official_detail.json").write_text(json.dumps({
+        "full_season_history": {
+            "contract": "OFFICIAL_FULL_SEASON_PLAYER_HISTORY_V1",
+            "as_of": {"planning_gw": 16, "historical_gws": list(range(1, 16))},
+            "universe": {"expected_players": 667, "covered_players": 667},
+            "coverage_gate": {
+                "status": "PASS",
+                "fixture_identity_status": "PASS",
+                "all_historical_gws_finalized": True,
+            },
+        }
+    }), encoding="utf-8")
+    _, acceptance = _analytics_production_acceptance(
+        runtime_data_root=tmp_path,
+        official={},
+        rows=[],
+        captain_surface={"decision_state": "PREPARE", "captain_frontier": []},
+        target_planning_gw=16,
+    )
+    assert acceptance["p_start"]["acceptance_layers"]["HISTORICAL_COVERAGE"] == "PASS"
+
+
+def test_historical_coverage_still_rejects_genuinely_unfinalized_late_season_history(tmp_path: Path):
+    """The rolled-forward fix must not become a blanket PASS: genuinely
+
+    unfinalized or mismatched late-season coverage must still read PARTIAL.
+    """
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "official_detail.json").write_text(json.dumps({
+        "full_season_history": {
+            "contract": "OFFICIAL_FULL_SEASON_PLAYER_HISTORY_V1",
+            "as_of": {"planning_gw": 16, "historical_gws": list(range(1, 16))},
+            "universe": {"expected_players": 650, "covered_players": 667},
+            "coverage_gate": {
+                "status": "PARTIAL",
+                "fixture_identity_status": "PASS",
+                "all_historical_gws_finalized": False,
+            },
+        }
+    }), encoding="utf-8")
+    _, acceptance = _analytics_production_acceptance(
+        runtime_data_root=tmp_path,
+        official={},
+        rows=[],
+        captain_surface={"decision_state": "PREPARE", "captain_frontier": []},
+        target_planning_gw=16,
+    )
+    assert acceptance["p_start"]["acceptance_layers"]["HISTORICAL_COVERAGE"] == "PARTIAL"
 
 
 def test_s08_acceptance_is_bound_to_the_canonical_frontier_object(tmp_path: Path):

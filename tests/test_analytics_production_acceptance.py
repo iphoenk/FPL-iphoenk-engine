@@ -213,6 +213,55 @@ def test_report_architecture_binds_owned_player_minutes_evidence():
     assert no_observation["availability"]["normal_status_no_numeric_adjustment"] is False
 
 
+def test_analytics_acceptance_historical_coverage_rolls_forward_past_gw7():
+    """Part A fix: HISTORICAL_COVERAGE must not be frozen to a literal
+
+    "GW1-GW6" comparison. Previously it read from `user["historical_coverage"]`
+    (never populated anywhere -- always {}) and compared against a hardcoded
+    "GW1-GW6" literal, so it was always PARTIAL regardless of real coverage,
+    and would have stayed PARTIAL forever past the early-season GW7 window
+    even with perfect coverage. It must now reuse the already-correct,
+    dynamically-computed `full_history["historical_range_matches_target"]`
+    / `full_history["all_historical_gws_finalized"]` fields instead.
+    """
+    base_user = {
+        "rows": [{"p_start": 0.8, "p_start_evidence": {"signals": []}}] * 15,
+        "captaincy": {"captain_state": "PREPARE", "captain_frontier": []},
+    }
+    # A late-season occurrence (GW16 planning, GW1-15 history) with fully
+    # verified coverage must read PASS, not the permanently-stuck PARTIAL
+    # the old literal comparison produced for any range past GW1-GW6.
+    rolled_forward = _analytics_acceptance(
+        user=base_user,
+        full_history={
+            "status": "PASS",
+            "planning_gw": 16,
+            "historical_range": "GW1-GW15",
+            "historical_range_matches_target": True,
+            "all_historical_gws_finalized": True,
+            "covered_players": 667,
+            "expected_players": 667,
+        },
+    )
+    assert rolled_forward["p_start"]["acceptance_layers"]["HISTORICAL_COVERAGE"] == "PASS"
+
+    # Genuinely unfinalized or mismatched coverage must still reject, even
+    # at the same late-season range -- this is not a blanket PASS override.
+    unfinalized = _analytics_acceptance(
+        user=base_user,
+        full_history={
+            "status": "PARTIAL",
+            "planning_gw": 16,
+            "historical_range": "GW1-GW15",
+            "historical_range_matches_target": True,
+            "all_historical_gws_finalized": False,
+            "covered_players": 650,
+            "expected_players": 667,
+        },
+    )
+    assert unfinalized["p_start"]["acceptance_layers"]["HISTORICAL_COVERAGE"] == "PARTIAL"
+
+
 def test_gw7_history_rejects_v6_gw1_to_gw5_nominal_pass():
     source = {
         "full_season_history": {

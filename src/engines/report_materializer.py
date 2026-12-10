@@ -683,6 +683,8 @@ def _bound_retrospective_context(
     )
     espn_native = verify_espn_native_lineup_coverage(
         espn_v6, fotmob_v6, source_cutoff=v6_cutoff,
+        historical_gws=context.get("historical_gws")
+        if isinstance(context.get("historical_gws"), list) else None,
     )
     context["espn_native_tactical_coverage"] = {
         k: espn_native.get(k) for k in (
@@ -887,10 +889,18 @@ def _analytics_acceptance(*, user: dict[str, Any], full_history: dict[str, Any],
             str(signal) for signal in (row.get("p_start_evidence") or {}).get("signals") or []
         }
     ]
-    historical_coverage = dict(user.get("historical_coverage") or {})
+    # `user.get("historical_coverage")` is never populated anywhere in this
+    # codebase -- this always evaluated to {} and this status was always
+    # PARTIAL regardless of real coverage, independent of the separate
+    # GW1-GW6-literal issue. `full_history` (== the `_full_season_history_
+    # acceptance()` result passed in by the caller) already computes the
+    # correct, dynamic, non-frozen equivalent via
+    # `historical_range_matches_target` (checks `expected_gw ==
+    # list(range(1, required_planning_gw))`, not a hardcoded GW1-6 literal)
+    # and `all_historical_gws_finalized`. Reuse that instead.
     historical_status = (
-        "PASS" if historical_coverage.get("range") == "GW1-GW6"
-        and historical_coverage.get("all_finalized") is True else "PARTIAL"
+        "PASS" if full_history.get("historical_range_matches_target") is True
+        and full_history.get("all_historical_gws_finalized") is True else "PARTIAL"
     )
     calibration_status = str(user.get("calibration_status") or "NO_SETTLED_SAMPLE").upper()
     from src.engines.v12_pstart_resolution import assess_pstart_resolution

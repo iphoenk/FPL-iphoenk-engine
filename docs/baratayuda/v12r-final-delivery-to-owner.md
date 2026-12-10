@@ -181,10 +181,11 @@ claimed.**
    unrelated pre-existing failure confirmed via `git stash`). Deliberately
    left out of scope: the Chelsea-specific `focus_team` narrative spotlight
    section (cosmetic, separate from the pattern layer itself, which was
-   never actually restricted to one club), and a separate frozen
+   never actually restricted to one club). A separate frozen
    `historical_range == "GW1-GW6"` literal check found in passing in the
-   *official full-season coverage gate* (a different subsystem) — flagged
-   for the owner's awareness, not touched alongside this change.
+   *official full-season coverage gate* (a different subsystem) was flagged
+   here for the owner's awareness at the time, and has since been fixed —
+   see item 9 below.
    Press-conference ingestion remains genuinely, fully absent and BLOCKED
    per owner direction — no acquisition source exists, and none was
    fabricated.
@@ -219,6 +220,31 @@ claimed.**
    `"competitive_load_rewrites_xpts": False`.
 8. **Decision-quality regression testing (MC-ON vs MC-OFF)** — not yet
    attempted.
+9. **Part A (owner mandate, this session): remaining frozen historical
+   dependencies removed — resolved.** The official full-season coverage
+   gate's frozen `historical_range == "GW1-GW6"` literal, flagged above
+   under item 4 as out of scope, was picked back up and fixed in both
+   places it occurred: the live pipeline
+   (`v12_integrated_report_runner.py::historical_coverage_status`, now
+   reusing the already-dynamic `history.get("status")` computed one scope
+   up) and the non-live `report_materializer.py::_analytics_acceptance()`
+   (which had a deeper, independent bug — reading from a field,
+   `historical_coverage`, that is never populated anywhere in the
+   codebase — fixed by reusing `full_history`'s already-correct
+   `historical_range_matches_target`). A third, previously unaudited
+   frozen dependency was found and fixed in the same sweep:
+   `v12_espn_native_tactics.py::verify_espn_native_lineup_coverage()`'s
+   fixture-round filter (hardcoded `range(1, 7)`), which silently excluded
+   every post-GW6 fixture from its tactical-coverage denominator; given an
+   optional `historical_gws` parameter, backward-compatible by default.
+   All 20 Premier League clubs explicitly re-verified against a genuinely
+   rolled-forward GW1-GW15 window (not just the legacy GW1-GW6 case
+   already covered), confirming no club is silently dropped at any window
+   size. Governance `BASELINE_TOTAL` re-verified 1795/1795 against an
+   actual `collect()` run. See the audit doc's "Part A" section for full
+   detail, including the two references confirmed legitimate and left
+   untouched (a contract/version-name string and the dynamic-window
+   fallback label, neither of which is a frozen GW check).
 
 ## 11. Deployment and rollback references
 

@@ -490,6 +490,86 @@ window's *position* was unfrozen.
 - Press-conference ingestion remains BLOCKED/absent per owner direction —
   no acquisition source was fabricated.
 
+## Part A: remaining frozen historical dependencies removed (owner mandate, this session)
+
+The item flagged above as deliberately out of scope — the `historical_range
+== "GW1-GW6"` literal noticed in passing during 6.6 — was picked back up
+under an explicit owner mandate to audit and remove *all* remaining frozen
+historical-GW-range dependencies, not just the FotMob acquisition/pattern
+layer fixed under 6.6. A full sweep (`grep -rn '"GW1-GW6"\|GW1_GW6\|range(1,
+7)\|range(1,7)'` across `src/`, excluding the two files already fixed under
+6.6) found three more genuinely frozen dependencies, plus two references
+confirmed to be legitimate and left untouched:
+
+**Fixed:**
+
+1. **`v12_integrated_report_runner.py`'s `historical_coverage_status`**
+   (live production pipeline). Previously re-derived its own PASS/PARTIAL
+   verdict from a hardcoded `historical_range == "GW1-GW6"` string
+   comparison — a check that only ever matched during the early-season GW7
+   planning window it was written for, and has evaluated PARTIAL
+   unconditionally ever since, regardless of actual coverage. Fixed by
+   reusing the already-correct, already-dynamic `history.get("status")`
+   computed one scope up in the same function (gated on
+   `historical_gws != list(range(1, required_gw))`, which is a genuine
+   season-length-aware check, not a literal).
+2. **`report_materializer.py`'s `_analytics_acceptance()`** (confirmed, in
+   this same pass, NOT part of the live report pipeline — only referenced
+   as a string in a service-registry check, and explicitly asserted absent
+   from live services by `tests/test_live_safe_incremental_reuse.py:44`).
+   Had the same frozen literal, plus a deeper, independent bug: it read
+   `user.get("historical_coverage")`, a field that is never populated
+   anywhere in the codebase, so this status was always PARTIAL regardless
+   of the literal. Fixed to reuse `full_history`'s already-correct
+   `historical_range_matches_target`/`all_historical_gws_finalized`
+   (the `_full_season_history_acceptance()` result the caller already
+   passes in, which was already genuinely dynamic — the bug was never in
+   that function, only in `_analytics_acceptance()` reading from the wrong
+   source).
+3. **`v12_espn_native_tactics.py`'s `verify_espn_native_lineup_coverage()`**
+   (called only from `report_materializer.py`, i.e. the same non-live
+   module as item 2, but fixed for consistency since the mandate asked for
+   acquisition/coverage/retrospective/narration to all use dynamic windows,
+   not only the live call path). The fixture-round filter used to build the
+   ESPN-native tactical-coverage denominator was a hardcoded
+   `_int(row.get("round")) in range(1, 7)`, silently excluding every
+   finished, identity-verified fixture played after GW6 from
+   `historical_fixture_denominator`. Given an optional `historical_gws`
+   parameter (defaulting to the legacy `range(1, 7)` when omitted, so
+   existing callers are unaffected), and `report_materializer.py`'s one
+   call site updated to pass the already-computed `context["historical_gws"]`
+   through.
+
+**Left untouched (legitimate, not frozen):**
+
+- `v12_report_orchestration.py:4401` — `context.get("contract") ==
+  "V12_GW1_GW6_RETROSPECTIVE_CONTEXT_V1"`: a module/contract *version
+  name*, not a GW-range check. Changing it would break the contract
+  identity, not the window.
+- `v12_report_orchestration.py:4409` — the `else "GW1-GW6"` fallback string
+  in the `window_label` narration helper added under the 6.6 construction
+  work: this is the deliberate default label used only when
+  `context.get("historical_gws")` is empty/absent, not a bug.
+
+**Verification, not just non-regression:**
+
+- `verify_espn_native_lineup_coverage`: new test proves a round-12 fixture
+  is excluded from the denominator when `historical_gws` is omitted
+  (legacy behavior preserved: `historical_fixture_denominator == 0`) and
+  included when a rolled-forward `historical_gws=list(range(1, 13))` is
+  passed (`historical_fixture_denominator == 1`,
+  `status == "VERIFIED_ESPN_NATIVE_XI_ONLY"`).
+- **All 20 Premier League clubs, explicitly verified past GW6**: the
+  existing `_all_clubs_tactical_coverage()` test only exercised the legacy
+  GW1-GW6 window. A new test exercises a genuinely rolled-forward GW1-GW15
+  window across the full 20-club universe and asserts `scoped_club_count
+  == 20`, `len(clubs) == 20`, the full `{1..20}` team-id set with no silent
+  drop, and each club correctly showing 15 expected finalized fixtures (one
+  per GW in the window) — proving the window reaches GW15, not just
+  GW1-GW6, for every club, not a subset.
+- Governance test-count baseline (`BASELINE_TOTAL`) re-verified against an
+  actual `collect()` run after all test additions in this pass: 1795/1795.
+
 ## Immediate, honest conclusion
 
 Unlike Monte Carlo (where the gap was narrow and well-defined: a

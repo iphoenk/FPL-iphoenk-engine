@@ -245,6 +245,41 @@ claimed.**
    detail, including the two references confirmed legitimate and left
    untouched (a contract/version-name string and the dynamic-window
    fallback label, neither of which is a frozen GW check).
+10. **Part B (owner mandate, this session): universe-wide workload/
+    rotation intelligence — implemented, shadow-only, partially blocked
+    on data.** Built as a thin integration layer
+    (`v12_universe_workload_rotation_intelligence.py`) over three already-
+    live, already-universe-wide modules (`competitive_load.py`,
+    `v12_rotation_risk.py`, `v12_player_minutes.py::build_player_selection_evidence()`)
+    rather than a new competing engine, explicitly naming
+    `v12_stageb_evidence.py` as the sole congestion-factor owner to
+    prevent double counting. The five owner-required dimensions (physical
+    workload, tactical rotation, fitness/injury risk, starting security,
+    importance/replacement) are each separated by their own time horizon;
+    missing evidence returns explicit `UNKNOWN`, never a fabricated
+    value. The Haaland-only (`player_id=411`) rotation-risk hardcoding is
+    now generalized across the full canonical universe for the fitness/
+    injury-risk dimension specifically; the separate captaincy/OUR15-
+    rivals narrative overlay (`build_competitive_window`) was deliberately
+    left as-is, since it is inherently rivals-scoped and does not
+    generalize without becoming a different function. Disabled by default
+    behind `config/intelligence/v12r_workload_rotation_intelligence.json`
+    (`enabled: false`, `calibration_status: "NOT_CALIBRATED"`), proven an
+    exact no-op when disabled and proven to genuinely populate full
+    15-player coverage end-to-end through the live `run_deep()` path when
+    enabled (new test,
+    `test_integrated_deep_runner_attaches_universe_workload_rotation_intelligence_when_enabled`).
+    Governance `BASELINE_TOTAL` re-verified 1795 -> 1796 against an actual
+    `collect()` run (the one new required-file test node). **Honestly
+    BLOCKED, not fabricated**: no real V6 data snapshot exists anywhere in
+    this sandbox (`data/v6/normalized/` does not exist in the repo
+    checkout; only policy config under `config/v6/` does), so the owner's
+    requested real-data GW15 shadow evaluation, the real (non-synthetic)
+    six-GW/20-club tactical-coverage validation, and the leakage-free
+    historical backtest for prediction-quality improvement were **not**
+    performed this session and remain open Part E items — see the audit
+    doc's "Part B" section for the full, itemized list of what is BLOCKED
+    versus NOT_VERIFIED versus done.
 
 ## 11. Deployment and rollback references
 
@@ -260,8 +295,17 @@ Nothing deployed or activated this pass. The two code changes are:
   restore the prior (now-incorrect) baseline and a stale changelog, so there
   is no operational reason to roll either back.
 
-No new feature flags were introduced (see Section 4), so there is nothing new
-to toggle off in production.
+Part B introduces one new feature flag,
+`config/intelligence/v12r_workload_rotation_intelligence.json`
+(`V12R_WORKLOAD_ROTATION_INTELLIGENCE`), shipped disabled
+(`enabled: false`) and gated a second time by `calibration_status:
+"NOT_CALIBRATED"`. Nothing in the live scoring path changes with this flag
+either on or off — the new module is shadow-only
+(`wired_into_canonical_mean: False`) and only attaches a read-only
+evidence section (`S19.content.universe_workload_rotation_intelligence`).
+Rollback, if ever needed, is flipping `enabled` back to `false` (already
+the shipped default) or deleting the new module, its config, and its call
+site in `v12_integrated_report_runner.py`; no other file depends on it.
 
 ---
 

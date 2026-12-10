@@ -596,3 +596,219 @@ would be a genuinely new module, not a renaming or re-use job -
 unlike every other 6.x subsection audited here, where existing
 modules already cover the named need and the remaining work is
 deeper verification, not new construction.
+
+## Part B: universe-wide workload/rotation intelligence (owner mandate, this session)
+
+Following Part A, the owner issued five additional explicit requirements
+for BARATAYUDA 6.8/6.9 (physical workload, tactical rotation, fitness/
+injury risk, starting security, player importance/replacement), with an
+instruction not to stop at the audit stage and not to report functional
+completion merely because code exists or CI passes. This section reports
+what was actually built, what was reused, what remains genuinely new, and
+what is honestly still blocked.
+
+### What exists already, reused rather than rebuilt
+
+Before writing any new code, the live pipeline was traced for every one of
+the five requested dimensions, because the owner mandate explicitly
+forbids a competing prediction engine. Three of the five already have
+mature, universe-wide, governed infrastructure that was simply never
+wired to a common call site:
+
+- **Physical workload**: `competitive_load.py::build()` is already
+  universe-wide (every bootstrap element, not one hardcoded player),
+  already computes `rest_hours_to_next_known_pl_fixture`,
+  `matches_in_7_days`/`matches_in_14_days`, and a descriptive `state`
+  (`RESTED`/`NORMAL`/`CONGESTED`/`HIGH_ROTATION_RISK`/`UNKNOWN`) via a
+  `_state()` helper that is explicitly not a blind congestion-equals-
+  fatigue rule. It is `advisory_only: True` and, before this session, had
+  **no caller anywhere in the live pipeline** — confirmed by grep; only
+  its own `run()` entry point and its tests called it.
+- **Fitness/injury risk**: `v12_rotation_risk.py::validate_rotation_events()`
+  and its sibling functions are already fully generic — they take
+  `player_id` as a parameter and contain no internal hardcoding. The
+  hardcoding lived entirely at one call site in
+  `v12_integrated_report_runner.py`, not in this module (see "Haaland
+  hardcoding" below).
+- **Starting security**: `v12_player_minutes.py::build_player_selection_evidence()`
+  is already universe-wide and already separates `selection_posterior`/
+  `start_rate` (season-to-date) from `recent_start_rate`/`recent_window`
+  (last three appearances) — this already satisfies the owner's time-
+  horizon-separation requirement for this dimension without any new code.
+
+A fourth piece, `v12_stageb_evidence.py` + `v12_stagec_universe_scanner.py`,
+already computes per-player availability state, a `congestion_factor`
+diagnostic, and role-duty evidence, universe-wide and live — but
+**explicitly only on a deep-copy of projections**, never mutating the
+canonical scoring path. This existing module is declared as the sole
+owner of the congestion-factor concept, to prevent this session's new
+work from creating a second, competing source of the same signal.
+
+### What is genuinely new
+
+Only one dimension had no prior implementation anywhere in the codebase:
+**player importance and replacement availability** (same-team,
+same-position teammate counting and availability). This is the only
+dimension actually computed from scratch in this session's new module.
+
+### New module: `src/engines/v12_universe_workload_rotation_intelligence.py`
+
+A thin, non-duplicative integration layer, contract
+`V12R_UNIVERSE_WORKLOAD_ROTATION_INTELLIGENCE_V1`. It does not recompute
+anything the modules above already compute — it reads their outputs as
+dependency-injected parameters (`competitive_load_snapshot`,
+`tactical_coverage`, `rotation_news_by_element`,
+`selection_evidence_by_element`) and assembles them into five explicitly
+separated per-player dimensions, each independently tagged with its own
+time horizon:
+
+| Dimension | Time horizon | Owner (reused, not recomputed) |
+|---|---|---|
+| Physical workload | 7/14/21-day workload | `competitive_load.py` |
+| Tactical rotation | Last six finalized GWs, club-level | `v12_gw1_gw6_history_context.py`'s tactical coverage |
+| Fitness/injury risk | Next match | `v12_rotation_risk.py::validate_rotation_events()` |
+| Starting security | Season-to-date vs. last three appearances | `v12_player_minutes.py::build_player_selection_evidence()` |
+| Importance/replacement | Season-to-date squad structure | new in this session |
+
+Governance declarations baked into every output row and the module's own
+`governance` block: `no_second_congestion_owner: True` (names
+`v12_stageb_evidence.xmins_context_overlay` as the sole congestion owner),
+`no_fabricated_coefficients: True`, `no_automatic_rotation_penalty: True`
+on the workload dimension specifically (per the owner's explicit "do not
+use fixture congestion as an automatic rotation penalty" instruction),
+and `wired_into_canonical_mean: False` / `shadow_only: True` at the
+top level — this module never writes to `projections`, `xmins`, or
+`xPts`. Missing evidence returns an explicit `UNKNOWN` status with a
+`reason`, `coverage`, and `confidence` field, never a fabricated zero or
+silently-copied neighbor value — verified by a dedicated test
+(`test_missing_sources_report_explicit_unknown_not_fabricated_zero`).
+
+Feature-flagged via `config/intelligence/v12r_workload_rotation_intelligence.json`,
+disabled by default (`enabled: false`), with a separate
+`calibration_status: "NOT_CALIBRATED"` gate — per the owner's explicit
+instruction to keep uncalibrated adjustments behind a disabled flag until
+acceptance evidence exists. With the flag disabled (the shipped default),
+the builder returns an exact no-op (`{"enabled": False, "players": {},
+"player_count": 0}`) and the live `run_deep` pipeline is provably
+unaffected: the full `test_integrated_report_runner.py` suite (42 tests,
+including this change) passes unchanged in shape.
+
+### Haaland hardcoding: generalized where it is evidence, left where it is a captaincy-specific narrative
+
+`v12_integrated_report_runner.py` had a block hardcoded to
+`player_id=411` (Haaland) that filtered news, validated rotation events,
+built minutes scenarios, and built a captaincy-specific "competitive
+window" against OUR15 rivals, attaching the result under
+`"haaland_rotation"`/`"haaland_counterpart"` keys to several sections.
+Confirmed via grep: these attachments are **display/narrative-only** —
+they never fed `projections`/`xmins`/`xpts`.
+
+- The **fitness/injury-risk evidence** half of this (`validate_rotation_events`)
+  is now genuinely generalized across the full canonical player universe
+  via the new module's `_fitness_injury_risk()` function — proven by a
+  dedicated test, `test_fitness_injury_risk_generalizes_beyond_hardcoded_element_411`,
+  which supplies a qualifying official rotation-risk item for element 4
+  (not 411) and asserts it is picked up identically.
+- The **captaincy-specific rivals-window narrative**
+  (`build_competitive_window`) was deliberately **not** force-generalized.
+  That function is inherently OUR15/mini-league-rivals-scoped by design —
+  it compares one player against the specific rivals' squads in the
+  owner's mini-league context, which has no meaningful generalization to
+  650 players without inventing a different function entirely (which
+  would itself risk becoming the "competing prediction engine" the
+  mandate forbids). The original Haaland-specific narrative block was
+  left in place, unmodified, as a separate, additional, non-blocking
+  display feature — not replaced, and not removed — while the new
+  universe-wide evidence is attached as a distinct, additional section
+  (`S19.content.universe_workload_rotation_intelligence`). This is a
+  deliberate scoping decision, stated here explicitly rather than left
+  implicit.
+
+### Validation performed this session
+
+- `tests/test_competitive_load.py`: +1 test for the new 21-day workload
+  window (`_counts()` extended additively from a 2-tuple to a 3-tuple;
+  verified no other caller of this module-private function exists, and no
+  existing test does exact-dict-equality on player rows that the new
+  `matches_in_21_days` key would break). 8/8 passing.
+- `tests/test_universe_workload_rotation_intelligence.py` (new file): 9
+  tests covering config/contract, the disabled no-op, full-universe
+  coverage (not one hardcoded player), explicit-`UNKNOWN`-on-missing-data,
+  and a dedicated verbatim-passthrough test per dimension proving each one
+  reads its owning module's output rather than recomputing it. 9/9
+  passing.
+- `tests/test_integrated_report_runner.py`: +1 end-to-end test,
+  `test_integrated_deep_runner_attaches_universe_workload_rotation_intelligence_when_enabled`,
+  which flips the feature flag on and runs the real `run_deep()` entry
+  point against this file's own 15-player canonical-universe fixture —
+  not an isolated unit test. It asserts the live output actually contains
+  full 15-player coverage (not a subset), all five dimensions present per
+  player, a genuinely-computed (not `UNKNOWN`) `starting_security` result
+  for the one element with real match rows wired through the fixture, and
+  that the canonical `projections` object is byte-identical before and
+  after — proving the attachment is both real and non-mutating through
+  the actual production call path. 42/42 passing (41 pre-existing + 1
+  new), confirming the disabled-by-default path was already proven a true
+  no-op and the enabled path now proven a genuine, isolated attachment.
+- Governance `BASELINE_TOTAL` re-verified against an actual `collect()`
+  run: 1795 -> 1796 (the one new node in `test_integrated_report_runner.py`,
+  which is a `REQUIRED_FILES` member; the two other new/changed test files
+  are not currently governance-required files, so they do not move this
+  baseline).
+
+### Part A test-count discrepancy: reconciled
+
+Running `collect()` directly with a per-`REQUIRED_FILES`-file breakdown
+found **no discrepancy**: collected total 1795, baseline 1795, exact
+match, before this session's own Part B addition moved it to 1796. The
+full historical delta chain is self-consistent: 1726 (original) -> 1791
+(+65, Phase 5 scoring commit) -> 1793 (+2, 6.6 rolling window) -> 1795
+(+2, Part A); the sum of deltas (65+2+2=69) matches the total delta
+(1795-1726=69). There was no discrepancy to reconcile beyond
+double-checking the arithmetic, which is now on record here.
+
+### Honestly BLOCKED / NOT_VERIFIED — not fabricated
+
+Per the owner's explicit instruction not to report functional completion
+merely because code exists or CI passes, the following items from the
+owner's five-point list are **not** satisfied by this session's work and
+are reported here as such, rather than glossed over:
+
+- **"Execute a real-data GW15 shadow evaluation using the latest
+  available V6 snapshot"**: **BLOCKED**. A direct filesystem search
+  (`find / -type d -path "*v6/normalized*"`) in this sandbox finds only
+  pytest tmp-directory fixtures created by the test suite itself, never a
+  real `data/v6/normalized/` directory in the actual repository checkout.
+  Only `config/v6/*.json` (source/policy configuration, not acquired
+  match data) exists. No real V6 data snapshot exists anywhere in this
+  sandbox to evaluate against. This is a sandbox data-availability
+  limitation, not a code gap, and no synthetic result is substituted for
+  it here.
+- **"Separately validate actual six-GW tactical coverage across all 20
+  clubs"** using **real** (non-synthetic) data: **BLOCKED** for the same
+  reason. Part A's existing test
+  (`test_all_clubs_tactical_coverage_scopes_full_20_club_universe_past_gw6`)
+  already validates the 20-club, rolled-forward-to-GW15 coverage logic
+  against synthetic fixtures, and that remains valid as a structural/logic
+  proof — but it is not the real-data validation the owner asked for here,
+  and is not presented as such.
+- **"Use leakage-free historical backtesting to determine whether the new
+  model improves prediction quality"**: **NOT STARTED**. This requires
+  real historical match outcomes to backtest against (same blocker as
+  above), and in any case the new module is explicitly `shadow_only: True`
+  / `wired_into_canonical_mean: False` — it does not currently produce any
+  prediction that differs from the canonical baseline, so there is, as
+  yet, no "new model" output to backtest a prediction-quality delta
+  against. This is a Part E (full functional acceptance) item, not
+  resolved here.
+- The owner's requested report items that depend on the above (players
+  with increased/decreased starting probability, baseline-vs-enhanced
+  P(start)/xMinutes/xPts, position-specific ranking changes, OUR15
+  impact, transfer/XI/captaincy implications) are consequently also
+  **NOT_VERIFIED** this session, for the same structural reason: the
+  module is shadow-only and uncalibrated by design, so there is no
+  enhanced baseline yet to compare against, and no real data to compare
+  it on even once calibration exists.
+
+These four items remain open and are carried forward explicitly into Part
+E (full functional acceptance), rather than being marked done.

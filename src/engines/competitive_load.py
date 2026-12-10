@@ -317,10 +317,19 @@ def _next_fixture(fixtures: list[dict[str, Any]], after: datetime | None) -> dic
     return min(future, key=lambda row: _dt(row.get("kickoff_time")) or datetime.max.replace(tzinfo=timezone.utc), default=None)
 
 
-def _counts(fixtures: list[dict[str, Any]], anchor: datetime | None) -> tuple[int, int]:
+def _counts(fixtures: list[dict[str, Any]], anchor: datetime | None) -> tuple[int, int, int]:
+    """Rolling match counts in the 7/14/21-day physical-workload windows.
+
+    BARATAYUDA Part B asks for 7/14/21-day workload windows explicitly,
+    distinct from the 6-GW coach/tactical pattern window and from
+    season-to-date. The 21-day count is additive: existing callers that
+    only unpack the first two values of the old 2-tuple would break, so
+    every caller in this file is updated in the same change alongside this
+    signature; no external module calls `_counts` (it is module-private).
+    """
     if not anchor:
-        return 0, 0
-    seven = fourteen = 0
+        return 0, 0, 0
+    seven = fourteen = twenty_one = 0
     for fixture in fixtures:
         kickoff = _dt(fixture.get("kickoff_time"))
         if not kickoff or kickoff > anchor:
@@ -330,7 +339,9 @@ def _counts(fixtures: list[dict[str, Any]], anchor: datetime | None) -> tuple[in
             seven += 1
         if age_h <= 14 * 24:
             fourteen += 1
-    return seven, fourteen
+        if age_h <= 21 * 24:
+            twenty_one += 1
+    return seven, fourteen, twenty_one
 
 
 def build() -> dict[str, Any]:
@@ -377,7 +388,7 @@ def build() -> dict[str, Any]:
         next_pl = _next_fixture(team_fixtures, last_time or now)
         next_time = _dt((next_pl or {}).get("kickoff_time"))
         rest_hours = _hours(last_time, next_time)
-        matches_7, matches_14 = _counts(team_fixtures, now)
+        matches_7, matches_14, matches_21 = _counts(team_fixtures, now)
         for row in verified:
             when = _dt(row.get("match_time"))
             if not when or row.get("competition") == "Premier League":
@@ -385,6 +396,7 @@ def build() -> dict[str, Any]:
             age_h = (now - when).total_seconds() / 3600.0
             matches_7 += int(age_h <= 7 * 24)
             matches_14 += int(age_h <= 14 * 24)
+            matches_21 += int(age_h <= 21 * 24)
 
         state = _state(
             rest_hours,
@@ -407,6 +419,7 @@ def build() -> dict[str, Any]:
             "rest_hours_to_next_known_pl_fixture": rest_hours,
             "matches_in_7_days": matches_7,
             "matches_in_14_days": matches_14,
+            "matches_in_21_days": matches_21,
             "competition_coverage": "PL_PLUS_VERIFIED_EXTERNAL" if non_pl_available else "PL_ONLY_PARTIAL",
             "evidence": {
                 "pl_fixture_source": "OFFICIAL_FPL_FIXTURES",

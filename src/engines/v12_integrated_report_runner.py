@@ -10089,6 +10089,62 @@ def run_deep(
             "pstart_walk_forward_diagnostic"
         ),
     )
+    # BARATAYUDA V12-R Part B: universe-wide workload/rotation intelligence.
+    # Disabled by default (config/intelligence/v12r_workload_rotation_intelligence.json);
+    # when disabled this whole block is skipped and the builder itself
+    # still returns an exact no-op, so there is no live-path cost or risk
+    # either way. Never touches `projections`/`all15_rows`/xmins/xPts --
+    # attached only as a read-only evidence section, same shadow-only
+    # pattern as v12_stagec_universe_scanner.py's Stage B attachment.
+    from src.engines.v12_universe_workload_rotation_intelligence import (
+        build_universe_workload_rotation_intelligence,
+        is_enabled as _workload_rotation_intelligence_enabled,
+    )
+    _workload_competitive_load_snapshot = None
+    _workload_tactical_coverage = None
+    _workload_rotation_news_by_element: dict[int, list[dict[str, Any]]] = {}
+    _workload_selection_evidence_by_element: dict[int, dict[str, Any]] = {}
+    if _workload_rotation_intelligence_enabled():
+        from src.engines.v12_player_minutes import build_player_selection_evidence
+
+        try:
+            from src.engines.competitive_load import build as _build_competitive_load_snapshot
+            _workload_competitive_load_snapshot = _build_competitive_load_snapshot()
+        except Exception:
+            _workload_competitive_load_snapshot = None
+        _workload_tactical_coverage = (
+            history_acceptance.get("retrospective_context") or {}
+        ).get("all_clubs_tactical_coverage")
+        for news_item in material_news:
+            if not isinstance(news_item, Mapping):
+                continue
+            pid = int(news_item.get("player_id") or news_item.get("element") or 0)
+            if pid > 0:
+                _workload_rotation_news_by_element.setdefault(pid, []).append(dict(news_item))
+        _match_rows_by_player: dict[int, list[dict[str, Any]]] = {}
+        for row in (foundation or {}).get("player_match_rows") or []:
+            if not isinstance(row, Mapping):
+                continue
+            pid = int(row.get("player_id") or row.get("element") or -1)
+            if pid > 0:
+                _match_rows_by_player.setdefault(pid, []).append(dict(row))
+        for element_row in bootstrap.get("elements") or []:
+            if not isinstance(element_row, Mapping):
+                continue
+            pid = int(element_row.get("id") or 0)
+            if pid > 0:
+                _workload_selection_evidence_by_element[pid] = build_player_selection_evidence(
+                    element_row, _match_rows_by_player.get(pid, []),
+                )
+    universe_workload_rotation_intelligence = build_universe_workload_rotation_intelligence(
+        bootstrap=bootstrap,
+        report_slot=report_slot,
+        competitive_load_snapshot=_workload_competitive_load_snapshot,
+        tactical_coverage=_workload_tactical_coverage,
+        rotation_news_by_element=_workload_rotation_news_by_element,
+        selection_evidence_by_element=_workload_selection_evidence_by_element,
+    )
+
     for evidence_section_id in ("S02", "S19"):
         evidence_section = sections.get(evidence_section_id)
         if not isinstance(evidence_section, Mapping):
@@ -10097,6 +10153,10 @@ def run_deep(
         if evidence_section_id == "S02":
             evidence_content["full_season_history"] = dict(history_acceptance)
         evidence_content["analytics_acceptance"] = dict(analytics_acceptance)
+        if evidence_section_id == "S19":
+            evidence_content["universe_workload_rotation_intelligence"] = (
+                universe_workload_rotation_intelligence
+            )
         evidence_section["content"] = evidence_content
 
     # Bind decision-critical visible sections to the exact producer payload

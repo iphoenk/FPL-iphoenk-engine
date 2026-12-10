@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -408,6 +409,168 @@ def test_integrated_deep_runner_executes_owner_stages_and_materializes_full_cata
     assert (tmp_path / "out/report_bundle.json").exists()
     assert (tmp_path / "out/report_body.md").exists()
     assert (tmp_path / "out/execution_proof.json").exists()
+
+
+def test_integrated_deep_runner_attaches_universe_workload_rotation_intelligence_when_enabled(
+    monkeypatch,
+    tmp_path: Path,
+):
+    """BARATAYUDA V12-R Part B, proved end-to-end through the real live
+    report runner, not just unit-tested in isolation. Feature-flag disabled
+    is already proven an exact no-op by the test above (it runs this same
+    code path with the default config and never fails or changes section
+    shape). This test flips the flag on for the 15-player canonical
+    universe this file's fixtures already use and proves the attachment is
+    real: full universe coverage (not one hardcoded player), the five
+    separated dimensions present per player, and canonical scoring fields
+    (xmins/xpts/projections) completely untouched."""
+    slot = "2026-09-21T12:30:00+07:00"
+    runtime = _runtime_root(tmp_path, slot)
+    bootstrap = _bootstrap()
+    monkeypatch.setattr(
+        runner,
+        "_official_payload",
+        lambda _: {"payload": {"health": "GREEN"}, "bootstrap": bootstrap, "fixtures": [{"id": 1}]},
+    )
+    monkeypatch.setattr(runner, "build_team_strength", lambda *a, **k: {"teams": [], "matchups": []})
+    monkeypatch.setattr(
+        runner,
+        "load_v6_analytics_foundation",
+        lambda *a, **k: {
+            "status": "MATCH_FOUNDATION_READY",
+            "stage1_full_foundation_ready": True,
+            "historical_prior": {"players": {}},
+            "player_features_payload": {},
+            "player_match_rows": [
+                {"element": 1, "gw": 5, "match_id": "m5", "minutes": 90, "starter": True},
+                {"element": 1, "gw": 4, "match_id": "m4", "minutes": 90, "starter": True},
+                {"element": 1, "gw": 3, "match_id": "m3", "minutes": 90, "starter": True},
+            ],
+            "opponent_history_rows": [],
+            "opponent_history_scope": "CURRENT-SEASON ONLY",
+        },
+    )
+    projections = _fake_projections()
+    projections_before = deepcopy(projections)
+    monkeypatch.setattr(runner, "build_player_projections", lambda *a, **k: projections)
+    monkeypatch.setattr(runner, "attach_official_role_evidence", lambda *a, **k: {"status": "PASS"})
+    monkeypatch.setattr(runner, "attach_tactical_role_scores", lambda *a, **k: {"status": "PASS"})
+    monkeypatch.setattr(
+        runner,
+        "optimize_lineup",
+        lambda *a, **k: {
+            "formation": "3-5-2",
+            "starting_xi": [1, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14],
+            "bench": {"gk": 2, "order": [6, 7, 15]},
+            "captain": {"element": 10},
+            "vice_captain": {"element": 8},
+            "lineup_score": {"xpts_mean": 55.0},
+            "main_starting_xi_battle": {"status": "NO_CLOSE_BATTLE"},
+            "formation_comparison": [
+                {
+                    "formation": "3-5-2",
+                    "expected_fpl_points_with_captain_vice": 60.0,
+                    "route_utility": 59.5,
+                    "distributional_downside": 40.0,
+                    "supportable_upside": 80.0,
+                    "selected": True,
+                },
+                {
+                    "formation": "4-4-2",
+                    "expected_fpl_points_with_captain_vice": 60.2,
+                    "route_utility": 59.2,
+                    "distributional_downside": 39.0,
+                    "supportable_upside": 81.0,
+                    "selected": False,
+                },
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_price20",
+        lambda **kwargs: {
+            "state": "COMPLETE",
+            "available_count": 20,
+            "expected_count": 20,
+            "rows": [{"element_id": 100 + i} for i in range(20)],
+            "predictor_health": "GREEN",
+            "degradation_reason": None,
+        },
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_actionable_price_radar",
+        lambda **kwargs: {"state": "COMPLETE", "rows": [{"element_id": i} for i in range(1, 16)]},
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_watchlist20",
+        lambda **kwargs: {
+            "state": "DEGRADED",
+            "available_count": 0,
+            "expected_count": 20,
+            "rows": [],
+            "scanner20": [],
+            "actionable_watchlist": [],
+            "actionable_count": 0,
+            "position_formulae": {
+                "GK": "V12_WATCH_GK_EVIDENCE_V1",
+                "DEF": "V12_WATCH_DEF_EVIDENCE_V1",
+                "MID": "V12_WATCH_MID_EVIDENCE_V1",
+                "FWD": "V12_WATCH_FWD_EVIDENCE_V1",
+            },
+            "actionable_watchlist_is_unpadded_subset": True,
+            "price_is_overlay_not_primary_authority": True,
+            "degradation_reason": "canonical evaluator intentionally incomplete",
+        },
+    )
+    monkeypatch.setattr(
+        runner,
+        "build_mini_league_snapshot",
+        lambda *a, **k: {"coverage_state": "FULL", "current_context": {"our_rank": 7}},
+    )
+
+    from src.engines import v12_universe_workload_rotation_intelligence as workload_mod
+
+    enabled_cfg = dict(workload_mod.load_config())
+    enabled_cfg["enabled"] = True
+    monkeypatch.setattr(workload_mod, "load_config", lambda: enabled_cfg)
+    monkeypatch.setattr(
+        runner,
+        "competitive_load",
+        __import__("src.engines.competitive_load", fromlist=["build"]),
+        raising=False,
+    )
+
+    out = runner.run_deep(
+        runtime_data_root=runtime,
+        report_slot=slot,
+        output_dir=tmp_path / "out",
+        checkpoint_time="12:30",
+    )
+
+    s19 = next(row for row in out["report"]["sections"] if row["section_id"] == "S19")
+    workload = s19["content"]["universe_workload_rotation_intelligence"]
+    assert workload["enabled"] is True
+    assert workload["wired_into_canonical_mean"] is False
+    assert workload["shadow_only"] is True
+    # Full 15-player canonical universe from this file's own `_bootstrap()`
+    # fixture, not a single hardcoded element.
+    assert workload["player_count"] == 15
+    assert set(workload["players"].keys()) == {str(i) for i in range(1, 16)}
+    for row in workload["players"].values():
+        dims = row["dimensions"]
+        assert set(dims.keys()) == {
+            "physical_workload", "tactical_rotation", "fitness_injury_risk",
+            "starting_security", "importance_and_replacement",
+        }
+    # Element 1 has real match rows wired through `player_match_rows` above,
+    # so starting_security must be genuinely computed, not UNKNOWN.
+    assert workload["players"]["1"]["dimensions"]["starting_security"]["status"] == "AVAILABLE"
+    # Canonical scoring untouched: the exact same projections object content
+    # this test supplied, unchanged by enabling the shadow-only feature.
+    assert projections == projections_before
 
 
 def test_deep_contract_supports_base22_and_due23_without_renumbering():

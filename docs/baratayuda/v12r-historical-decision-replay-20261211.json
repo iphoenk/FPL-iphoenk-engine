@@ -1,0 +1,38 @@
+{
+  "contract": "V12R_HISTORICAL_DECISION_REPLAY_V1",
+  "scope": "Honest, narrow case study -- NOT a statistically powered multi-gameweek MC-mode decision-quality backtest.",
+  "why_not_a_full_backtest": "historical_projection.build() is confirmed forward-only; re-purposing it for an arbitrary past gameweek would require spoofing finished=False on real, played fixtures, already twice judged too risky to attempt (see v12r-final-delivery-to-owner.md). The honest alternative -- score real pre-deadline decision snapshots (src/engines/prediction_decision_snapshot.py) against now-known real outcomes -- requires those snapshots to have actually been captured at the time. Only ONE genuine snapshot exists on the real `runtime-data` branch (GW3, captured 2026-09-03T22:37:17Z), despite roughly twelve gameweek deadlines having passed since the capture command was wired into the reporting service batch.",
+  "root_cause_found_and_fixed": {
+    "file": "src/engines/prediction_decision_snapshot.py",
+    "defect": "_persisted_comparator() raised a bare, uncaught RuntimeError whenever dss_watchlist.json's owned_challenger_decision was missing, wrong-contract, or not yet publication_validation.status == PASS -- plausible for much of the narrow predeadline window this capture must run in. module_batch_runner.run_batch() only catches SystemExit, and 'reporting' is a critical service in the registry, so this uncaught exception could abort the entire reporting stage for that cycle.",
+    "fix": "Both the comparator lookup and the record-building body now degrade to a graceful CAPTURE_SKIPPED_* status instead of raising. Shipped in the same PR as this replay, with 5 new regression tests (tests/test_prediction_decision_snapshot.py, zero prior coverage) admitted to REQUIRED_FILES.",
+    "expected_effect": "Future gameweek deadlines should now accumulate real snapshots far more reliably, which is the actual prerequisite for a genuine multi-GW MC-mode decision-quality backtest. This fix does not retroactively create missing snapshots for GW4-14 -- those captures never happened and cannot be recovered."
+  },
+  "gw3_case_study": {
+    "source": "data/decision_validation_snapshots.json on the `runtime-data` branch, record for GW3; data/v6/history/official_gw_3.json on the `runtime-data-v6` branch for real finalized points",
+    "captured_at": "2026-09-03T22:37:17.303835+00:00",
+    "deadline_time": "2026-09-04T17:30:00Z",
+    "starting_xi_real_points": {
+      "572": 6, "88": 1, "279": 5, "115": 4, "8": 2, "254": 1,
+      "426": 2, "565": 0, "411": 9, "165": 1, "346": 1
+    },
+    "xi_base_total": 32,
+    "captain_element": 426,
+    "captain_real_points": 2,
+    "vice_element": 411,
+    "vice_real_points": 9,
+    "captaincy_finding": "The captain (element 426) scored 2 real points; the vice-captain (element 411) scored 9 real points in the same gameweek. Per FPL rules the captain's own points doubled since they played (2 extra pts), not the vice's -- costing 7 points relative to what captaining the vice instead would have returned. This is a single real data point, not evidence of a systemic captaincy flaw (captaincy is inherently high-variance), but it is a genuine, verifiable instance worth the owner's attention if the pattern recurs once more snapshots accumulate.",
+    "total_with_captaincy_before_autosubs": 34,
+    "withheld_transfer_package": {
+      "state": "REVIEW",
+      "execution_authorized": false,
+      "reason": "PAIR_EDGE_EXISTS_BUT_PACKAGE_NET_GAIN_NOT_ROBUST",
+      "out_not_sold": [{"element": 40, "name": "Rogers"}, {"element": 557, "name": "Tzolis"}],
+      "in_not_bought": [{"element": 427, "name": "Mbeumo"}, {"element": 398, "name": "Foden"}],
+      "out_group_real_points_gw3": 11,
+      "in_group_real_points_gw3": 9,
+      "single_gw_hindsight_verdict": "The withheld swap would have LOST 2 points vs holding, for GW3 alone. This validates the engine's caution (robust_gain_vs_hold: 0.0, did not execute) for this one gameweek -- but the package was evaluated over 3/5/10/15-GW horizons, not just GW3, so a single-GW hindsight check does not fully validate or invalidate the multi-GW decision; reported as one supporting data point only."
+    }
+  },
+  "recommendation": "No code change is proposed for the captaincy/transfer logic itself from a single data point. The actionable, implemented fix this pass is the reliability repair above, which is the real prerequisite for ever being able to run a statistically meaningful version of this analysis. Re-run this replay once several more gameweeks' worth of real snapshots have accumulated."
+}

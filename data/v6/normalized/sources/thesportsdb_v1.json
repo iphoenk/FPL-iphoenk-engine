@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "normalization_version": "V6_NOAUTH_SOURCE_NATIVE_1",
+  "source_id": "thesportsdb_v1",
+  "generated_at": "2026-12-12T18:30:13.606009+00:00",
+  "effective_at": "2026-12-12T18:29:41.707937+00:00",
+  "canonical": true,
+  "semantic_class": "NORMALIZED_FACT",
+  "authority": "THESPORTSDB",
+  "source_snapshot_ids": [
+    "847890b2a077df1a19b1fb76594ce6900f65552dfcd4739c745a0a1edef95e4b",
+    "d53bc329e0969822ccda52e962af580346dc629ad9adc97208c5bf4b73b7331c",
+    "f0c5831d5094feff5f78e731696e0a0d36266d7f12714725792e12ef714fe8b0"
+  ],
+  "source_health": "GREEN",
+  "source_effective_state": "LIVE_CHANGED",
+  "current_run_action": "FETCHED",
+  "normalization_status": "NORMALIZED",
+  "record_count": 3,
+  "record_groups": {
+    "competition": [
+      {
+        "source_native_id": "4328",
+        "name": "English Premier League",
+        "alternate_name": "Premier League, EPL, England",
+        "sport": "Soccer",
+        "country": "England"
+      }
+    ],
+    "events": [
+      {
+        "source_native_id": "2494142",
+        "source_native_league_id": "4328",
+        "event_name": "Arsenal vs Bournemouth",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "15",
+        "timestamp": "2026-12-13T14:00:00",
+        "date_event": "2026-12-13",
+        "time_event": "14:00:00",
+        "home": {
+          "source_native_id": "133604",
+          "name": "Arsenal"
+        },
+        "away": {
+          "source_native_id": "134301",
+          "name": "Bournemouth"
+        },
+        "home_score": null,
+        "away_score": null,
+        "status": "NS",
+        "request_role": "UPCOMING",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      },
+      {
+        "source_native_id": "2494143",
+        "source_native_league_id": "4328",
+        "event_name": "Manchester City vs Chelsea",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "15",
+        "timestamp": "2026-12-12T17:30:00",
+        "date_event": "2026-12-12",
+        "time_event": "17:30:00",
+        "home": {
+          "source_native_id": "133613",
+          "name": "Manchester City"
+        },
+        "away": {
+          "source_native_id": "133610",
+          "name": "Chelsea"
+        },
+        "home_score": "0",
+        "away_score": "1",
+        "status": "HT",
+        "request_role": "PAST",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      }
+    ]
+  },
+  "governance": {
+    "data_only": true,
+    "source_native_records_preserved": true,
+    "cross_source_synthesis": false,
+    "silent_fuzzy_identity_join": false,
+    "decision_authority": "NONE",
+    "prediction_authority": "NONE",
+    "optimizer_authority": "NONE",
+    "may_override_official_fpl": false,
+    "no_auth_public_source": true,
+    "private_secret_required": false
+  },
+  "authority_ceiling": "SECONDARY",
+  "record_semantics": {
+    "competition": "SECONDARY_PROVIDER_METADATA",
+    "events": "SECONDARY_FIXTURE_EVENT_METADATA_REQUIRES_OFFICIAL_CROSSCHECK"
+  }
+}

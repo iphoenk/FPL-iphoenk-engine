@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "candidate_state": "FROZEN",
+  "frozen_at": "2026-12-19T17:54:50.355403+00:00",
+  "logical_slot": "2026-12-20T00:30:00+07:00",
+  "observed_at": "2026-12-19T17:54:48.597517+00:00",
+  "run_id": "50520043434",
+  "run_attempt": "1",
+  "candidate_generation_id": "50520043434:1:84df4fc85df29cc3",
+  "publication_generation_id": null,
+  "manifest_input_sha256": "377a8e794385e4a6311725309cad272653c44769d8852e21e749b8c2a5bb4c9c",
+  "candidate_tree_sha256": "84df4fc85df29cc35548ca727ad512db3486a5e4ee8ff8174a880e2cde5020ef",
+  "artifact_count": 484,
+  "registry_fingerprint": "b90f8f00ad0a9eccc1caa782ae753a73c0d06e4a339f8c24fea40c8e2916dd31",
+  "registry_epoch": null,
+  "registry_generated_at": null,
+  "pruned_legacy_analytical_artifacts": [],
+  "artifact_catalog_record_count": 482,
+  "artifact_catalog_sha256": "83cac1814264d2c4ef0486b2b5690b1f5c25853dfb6c27048a1ef407eac6273a",
+  "governance": {
+    "post_freeze_mutation_fail_closed": true,
+    "validator_read_only": true,
+    "failed_candidate_must_not_be_promoted": true
+  }
+}

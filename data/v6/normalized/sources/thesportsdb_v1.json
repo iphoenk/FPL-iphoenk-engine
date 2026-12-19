@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "normalization_version": "V6_NOAUTH_SOURCE_NATIVE_1",
+  "source_id": "thesportsdb_v1",
+  "generated_at": "2026-12-19T17:54:43.469742+00:00",
+  "effective_at": "2026-12-19T17:54:41.550286+00:00",
+  "canonical": true,
+  "semantic_class": "NORMALIZED_FACT",
+  "authority": "THESPORTSDB",
+  "source_snapshot_ids": [
+    "77c0aafc30c91d6f38bcacef8308a190a3bfb376c4f8534015419073b8dedfe9",
+    "b324cfed5c8bf323ace3f6320ecf249aa50e6581be30ba98e0ba296f54295bc7",
+    "c1c7892060ec752d1d801ae5cf61e3afc5e72c2eb6ef0a7e17fe5c3b25b6b9b5"
+  ],
+  "source_health": "GREEN",
+  "source_effective_state": "LIVE_UNCHANGED",
+  "current_run_action": "FETCHED",
+  "normalization_status": "NORMALIZED",
+  "record_count": 3,
+  "record_groups": {
+    "competition": [
+      {
+        "source_native_id": "4328",
+        "name": "English Premier League",
+        "alternate_name": "Premier League, EPL, England",
+        "sport": "Soccer",
+        "country": "England"
+      }
+    ],
+    "events": [
+      {
+        "source_native_id": "2494155",
+        "source_native_league_id": "4328",
+        "event_name": "Brighton and Hove Albion vs Ipswich Town",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "16",
+        "timestamp": "2026-12-20T14:00:00",
+        "date_event": "2026-12-20",
+        "time_event": "14:00:00",
+        "home": {
+          "source_native_id": "133619",
+          "name": "Brighton and Hove Albion"
+        },
+        "away": {
+          "source_native_id": "133622",
+          "name": "Ipswich Town"
+        },
+        "home_score": null,
+        "away_score": null,
+        "status": "NS",
+        "request_role": "UPCOMING",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      },
+      {
+        "source_native_id": "2494151",
+        "source_native_league_id": "4328",
+        "event_name": "Liverpool vs Tottenham Hotspur",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "16",
+        "timestamp": "2026-12-19T17:30:00",
+        "date_event": "2026-12-19",
+        "time_event": "17:30:00",
+        "home": {
+          "source_native_id": "133602",
+          "name": "Liverpool"
+        },
+        "away": {
+          "source_native_id": "133616",
+          "name": "Tottenham Hotspur"
+        },
+        "home_score": "0",
+        "away_score": "0",
+        "status": "1H",
+        "request_role": "PAST",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      }
+    ]
+  },
+  "governance": {
+    "data_only": true,
+    "source_native_records_preserved": true,
+    "cross_source_synthesis": false,
+    "silent_fuzzy_identity_join": false,
+    "decision_authority": "NONE",
+    "prediction_authority": "NONE",
+    "optimizer_authority": "NONE",
+    "may_override_official_fpl": false,
+    "no_auth_public_source": true,
+    "private_secret_required": false
+  },
+  "authority_ceiling": "SECONDARY",
+  "record_semantics": {
+    "competition": "SECONDARY_PROVIDER_METADATA",
+    "events": "SECONDARY_FIXTURE_EVENT_METADATA_REQUIRES_OFFICIAL_CROSSCHECK"
+  }
+}

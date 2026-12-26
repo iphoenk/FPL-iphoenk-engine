@@ -1,0 +1,235 @@
+{
+  "authority": "OFFICIAL_FPL",
+  "generated_at": "2026-12-25T15:11:12.379491+00:00",
+  "governance": {
+    "direct_start_probability_mutation": false,
+    "direct_xmins_mutation": false,
+    "direct_xpts_mutation": false,
+    "evidence_only": true
+  },
+  "lineage": {
+    "authority": "OFFICIAL_FPL",
+    "checked_at": "2026-12-25T15:11:48.747258+00:00",
+    "endpoint_class": "set_piece_notes",
+    "entry_id": null,
+    "gw": null,
+    "http_status": 200,
+    "league_id": null,
+    "normalization_version": "v6-report-prefetch-1",
+    "origin": "LIVE_FETCHED",
+    "pagination_coverage": null,
+    "payload_digest": "801198b0f5dd12f95ee5afb26a23abefb1269374df828e407be0a8fd9a8c17a9"
+  },
+  "payload": {
+    "last_updated": "2026-12-19T15:31:11Z",
+    "teams": [
+      {
+        "id": 1,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 10,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 13,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 14,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 15,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 16,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 18,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 19,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      },
+      {
+        "id": 20,
+        "notes": [
+          {
+            "external_link": true,
+            "info_message": "Check back for additional notes soon",
+            "source_link": ""
+          }
+        ]
+      }
+    ]
+  },
+  "report_kind": "full_master",
+  "report_prefetch_run_id": "6ea8d46b-e079-4205-83f5-98187710cd31",
+  "schema_version": 1,
+  "semantic_class": "FACT",
+  "slot_identity": "2026-2027|full_master|2026-12-25T21:30:00+07:00",
+  "status": "AVAILABLE",
+  "target_logical_report_slot": "2026-12-25T21:30:00+07:00"
+}

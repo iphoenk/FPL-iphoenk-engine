@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "normalization_version": "V6_NOAUTH_SOURCE_NATIVE_1",
+  "source_id": "thesportsdb_v1",
+  "generated_at": "2026-12-26T12:32:22.060197+00:00",
+  "effective_at": "2026-12-26T12:32:19.804113+00:00",
+  "canonical": true,
+  "semantic_class": "NORMALIZED_FACT",
+  "authority": "THESPORTSDB",
+  "source_snapshot_ids": [
+    "9f5491dadeeaac9f38a44615121e0a2de832fae52ddfde961baba840798beed5",
+    "a261ea241c706660b3d08e9cfc162f80c5032921e2776dc548103ffbced9552e",
+    "b324cfed5c8bf323ace3f6320ecf249aa50e6581be30ba98e0ba296f54295bc7"
+  ],
+  "source_health": "GREEN",
+  "source_effective_state": "LIVE_CHANGED",
+  "current_run_action": "FETCHED",
+  "normalization_status": "NORMALIZED",
+  "record_count": 3,
+  "record_groups": {
+    "competition": [
+      {
+        "source_native_id": "4328",
+        "name": "English Premier League",
+        "alternate_name": "Premier League, EPL, England",
+        "sport": "Soccer",
+        "country": "England"
+      }
+    ],
+    "events": [
+      {
+        "source_native_id": "2494162",
+        "source_native_league_id": "4328",
+        "event_name": "Fulham vs Brighton and Hove Albion",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "17",
+        "timestamp": "2026-12-26T15:00:00",
+        "date_event": "2026-12-26",
+        "time_event": "15:00:00",
+        "home": {
+          "source_native_id": "133600",
+          "name": "Fulham"
+        },
+        "away": {
+          "source_native_id": "133619",
+          "name": "Brighton and Hove Albion"
+        },
+        "home_score": null,
+        "away_score": null,
+        "status": "NS",
+        "request_role": "UPCOMING",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      },
+      {
+        "source_native_id": "2494168",
+        "source_native_league_id": "4328",
+        "event_name": "Aston Villa vs Leeds United",
+        "league_name": "English Premier League",
+        "season": "2026-2027",
+        "round": "17",
+        "timestamp": "2026-12-26T12:30:00",
+        "date_event": "2026-12-26",
+        "time_event": "12:30:00",
+        "home": {
+          "source_native_id": "133601",
+          "name": "Aston Villa"
+        },
+        "away": {
+          "source_native_id": "133635",
+          "name": "Leeds United"
+        },
+        "home_score": null,
+        "away_score": null,
+        "status": "NS",
+        "request_role": "PAST",
+        "official_fixture_id": null,
+        "identity_status": "UNMAPPED"
+      }
+    ]
+  },
+  "governance": {
+    "data_only": true,
+    "source_native_records_preserved": true,
+    "cross_source_synthesis": false,
+    "silent_fuzzy_identity_join": false,
+    "decision_authority": "NONE",
+    "prediction_authority": "NONE",
+    "optimizer_authority": "NONE",
+    "may_override_official_fpl": false,
+    "no_auth_public_source": true,
+    "private_secret_required": false
+  },
+  "authority_ceiling": "SECONDARY",
+  "record_semantics": {
+    "competition": "SECONDARY_PROVIDER_METADATA",
+    "events": "SECONDARY_FIXTURE_EVENT_METADATA_REQUIRES_OFFICIAL_CROSSCHECK"
+  }
+}
